@@ -447,7 +447,6 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
             parry_verdien = false,
             parry_grapple = false,
 	    parry_snarvindur = false,
-            auto_tempest_soul = false,
 
             parry_ping_adjust = true,
             parry_custom_delay = false,
@@ -7457,13 +7456,6 @@ if success then
             group_auto_parry:AddToggle("AutoPerfectBlock", {
                 Text = "Auto Perfect Block",
                 Default = cheat_client.config.auto_perfect_block
-            })
-
-            local group_tempest_soul = Tabs.Combat:AddLeftGroupbox("Tempest Soul")
-
-            group_tempest_soul:AddToggle("AutoTempestSoul", {
-                Text = "Enable",
-                Default = cheat_client.config.auto_tempest_soul
             })
 
             group_auto_parry:AddDropdown("ParryAbilities", {
@@ -25822,12 +25814,6 @@ end
                 ["ShadowrushCharge"] = {delay = 0.05, blockDuration = 0.3, requiresVisibility = true},
                 ["PerfectCast"] = {delay = 0, blockDuration = 0.25, requiresVisibility = true}
             }
-
-            local AUTO_TEMPEST_SOUL_SOUNDS = {
-                ["Snarvindur"] = {delay = 0.2}
-            }
-            local LAST_TEMPEST_SOUL = 0
-            local TEMPEST_SOUL_COOLDOWN = 0.5
             
             local function blockInputs()
                 INPUT_BLOCKED = true
@@ -26060,32 +26046,6 @@ end
                         local playerHRP = plr.Character.HumanoidRootPart
                         local distance = (playerHRP.Position - characterHRP.Position).Magnitude
                         if distance <= DETECTION_RANGE then
-                            local tempestSoulSound = AUTO_TEMPEST_SOUL_SOUNDS[sound.Name]
-                            if tempestSoulSound and shared and Toggles and Toggles.AutoTempestSoul and Toggles.AutoTempestSoul.Value then
-                                local now = tick()
-                                if now - LAST_TEMPEST_SOUL >= TEMPEST_SOUL_COOLDOWN then
-                                    LAST_TEMPEST_SOUL = now
-                                    task.delay(tempestSoulSound.delay, function()
-                                        if not shared or not plr.Character or not Toggles.AutoTempestSoul or not Toggles.AutoTempestSoul.Value then
-                                            return
-                                        end
-                                        local character = plr.Character
-                                        local backpack = plr:FindFirstChildOfClass("Backpack")
-                                        local ability = FindFirstChild(character, "Tempest Soul") or (backpack and FindFirstChild(backpack, "Tempest Soul"))
-                                        if ability and ability:IsA("Tool") then
-                                            if ability.Parent == backpack then
-                                                local humanoid = FindFirstChildOfClass(character, "Humanoid")
-                                                if not humanoid then return end
-                                                humanoid:EquipTool(ability)
-                                            end
-                                            if ability.Parent == character and utility then
-                                                utility:LeftClick()
-                                            end
-                                        end
-                                    end)
-                                end
-                            end
-
                             if sound.Name == "OwlSlash" and shared and Toggles and Toggles.AutoPerfectBlock and Toggles.AutoPerfectBlock.Value and Options.ParryAbilities.Value["Owlslash"] then
                                 if plr.Character and FindFirstChild(plr.Character, "AIRSLASH") then
                                     local soundInfo = AUTO_PARRY_SOUNDS[sound.Name]
