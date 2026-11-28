@@ -23660,36 +23660,66 @@ if success then
 
                 updateClickMenuHealth(player)
 
-                local tags = {}
-                local spells = {}
-                local skills = {}
+local tempestSoulLastActivation = 0
+local TEMPEST_SOUL_COOLDOWN = 0.75
 
-                if player.Character then
-                    local success, playerTags = pcall(function()
-                        return Services.CollectionService:GetTags(player.Character)
-                    end)
-                    if success and playerTags then
-                        tags = playerTags
-                    end
-                end
+local function activateTempestSoul()
+    if not (Toggles and Toggles.TempestSoul and Toggles.TempestSoul.Value) then
+        return
+    end
 
-                local backpack = FindFirstChild(player, "Backpack")
-                if backpack then
-                    for _, item in ipairs(backpack:GetChildren()) do
-                        if item:IsA("Tool") then
-                            if FindFirstChild(item, "Spell") then
-                                table.insert(spells, item.Name)
-                            end
-                            if FindFirstChild(item, "Skill") or FindFirstChild(item, "SkillSpell") then
-                                table.insert(skills, item.Name)
-                            end
-                        elseif item:IsA("Folder") then
-                            if FindFirstChild(item, "Skill") then
-                                table.insert(skills, item.Name)
-                            end
-                        end
-                    end
-                end
+    if not vim then return end
+
+    local now = tick()
+    if now - tempestSoulLastActivation < TEMPEST_SOUL_COOLDOWN then
+        return
+    end
+
+    local character = plr.Character
+    if not character then return end
+
+    local backpack = FindFirstChildOfClass(plr, "Backpack")
+    local humanoid = FindFirstChildOfClass(character, "Humanoid")
+    if not humanoid or not backpack then return end
+
+    local tempest = FindFirstChild(character, "Tempest Soul")
+        or FindFirstChild(backpack, "Tempest Soul")
+
+    local dagger = FindFirstChild(character, "Dagger")
+        or FindFirstChild(backpack, "Dagger")
+
+    if not tempest or not tempest:IsA("Tool") then return end
+    if not dagger or not dagger:IsA("Tool") then return end
+
+    tempestSoulLastActivation = now
+
+    -- Equip Tempest Soul
+    if tempest.Parent ~= character then
+        humanoid:EquipTool(tempest)
+        task.wait(0.15)
+    end
+
+    if tempest.Parent ~= character then return end
+
+    -- Press and release G
+    vim:SendKeyEvent(true, Enum.KeyCode.G, false, game)
+    task.wait(0.15)
+    vim:SendKeyEvent(false, Enum.KeyCode.G, false, game)
+
+    -- Brief charge delay
+    task.wait(0.2)
+
+    -- Left-click to activate
+    vim:SendMouseButtonEvent(0, 0, 0, true, game, 1)
+    task.wait(0.05)
+    vim:SendMouseButtonEvent(0, 0, 0, false, game, 1)
+
+    -- Give the activation a moment, then equip Dagger
+    task.wait(0.15)
+    if dagger.Parent == backpack then
+        humanoid:EquipTool(dagger)
+    end
+end
 
                 if player.Character then
                     for _, item in ipairs(player.Character:GetChildren()) do
