@@ -25898,22 +25898,23 @@ end
                     end
                     print("[TempestSoul] Tempest Soul equipped.")
 
-                    print("[TempestSoul] Sending G key down...")
-                    vim:SendKeyEvent(true, Enum.KeyCode.G, false, game)
-                    gDown = true
-                    task.wait(0.15)
-                    vim:SendKeyEvent(false, Enum.KeyCode.G, false, game)
-                    gDown = false
-                    print("[TempestSoul] G key press sent.")
+print("[TempestSoul] Pressing G and clicking immediately...")
 
-                    task.wait(0.2)
-                    print("[TempestSoul] Sending left-click...")
-                    vim:SendMouseButtonEvent(0, 0, 0, true, game, 1)
-                    mouseDown = true
-                    task.wait(0.05)
-                    vim:SendMouseButtonEvent(0, 0, 0, false, game, 1)
-                    mouseDown = false
-                    print("[TempestSoul] Left-click sent.")
+vim:SendKeyEvent(true, Enum.KeyCode.G, false, game)
+gDown = true
+
+vim:SendMouseButtonEvent(0, 0, 0, true, game, 1)
+mouseDown = true
+
+task.wait(0.03)
+
+vim:SendMouseButtonEvent(0, 0, 0, false, game, 1)
+mouseDown = false
+
+vim:SendKeyEvent(false, Enum.KeyCode.G, false, game)
+gDown = false
+
+print("[TempestSoul] G and click sequence completed.")
 
                     task.wait(0.25)
                     if dagger.Parent == backpack then
