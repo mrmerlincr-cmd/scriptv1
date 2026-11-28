@@ -23660,62 +23660,23 @@ if success then
 
                 updateClickMenuHealth(player)
 
-local tempestSoulLastActivation = 0
-local TEMPEST_SOUL_COOLDOWN = 0.75
+  if tempest.Parent ~= character then return end
 
-local function activateTempestSoul()
-    if not (Toggles and Toggles.TempestSoul and Toggles.TempestSoul.Value) then
-        return
-    end
-
-    if not vim then return end
-
-    local now = tick()
-    if now - tempestSoulLastActivation < TEMPEST_SOUL_COOLDOWN then
-        return
-    end
-
-    local character = plr.Character
-    if not character then return end
-
-    local backpack = FindFirstChildOfClass(plr, "Backpack")
-    local humanoid = FindFirstChildOfClass(character, "Humanoid")
-    if not humanoid or not backpack then return end
-
-    local tempest = FindFirstChild(character, "Tempest Soul")
-        or FindFirstChild(backpack, "Tempest Soul")
-
-    local dagger = FindFirstChild(character, "Dagger")
-        or FindFirstChild(backpack, "Dagger")
-
-    if not tempest or not tempest:IsA("Tool") then return end
-    if not dagger or not dagger:IsA("Tool") then return end
-
-    tempestSoulLastActivation = now
-
-    -- Equip Tempest Soul
-    if tempest.Parent ~= character then
-        humanoid:EquipTool(tempest)
-        task.wait(0.15)
-    end
-
-    if tempest.Parent ~= character then return end
-
-    -- Press and release G
+    -- Press G
     vim:SendKeyEvent(true, Enum.KeyCode.G, false, game)
     task.wait(0.15)
     vim:SendKeyEvent(false, Enum.KeyCode.G, false, game)
 
-    -- Brief charge delay
     task.wait(0.2)
 
-    -- Left-click to activate
+    -- Left-click
     vim:SendMouseButtonEvent(0, 0, 0, true, game, 1)
     task.wait(0.05)
     vim:SendMouseButtonEvent(0, 0, 0, false, game, 1)
 
-    -- Give the activation a moment, then equip Dagger
-    task.wait(0.15)
+    -- Switch back to Dagger
+    task.wait(0.2)
+
     if dagger.Parent == backpack then
         humanoid:EquipTool(dagger)
     end
