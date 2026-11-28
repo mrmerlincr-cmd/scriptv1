@@ -25913,12 +25913,14 @@ local manaChargeStarted = false
 -- alive slightly longer after the immediate first activation attempt.
 local isPointBlankSnarvindur = attackingAbility == "Snarvindur"
     and attackDistance ~= nil and attackDistance <= 20
-local manaChargeDuration = isPointBlankSnarvindur and 0.65 or 0.50
+-- A longer hold was making the point-blank response feel late.
+-- Keep the first attempt immediate and use a shorter retry window for Snarvindur.
+local manaChargeDuration = isPointBlankSnarvindur and 0.35 or 0.50
 local manaRequestInterval = 0.10
 local activationAttemptInterval = 0.01 -- 10 ms retry interval
 local activationClickDuration = 0.01 -- keep a short pulse so the game can register the click
 if isPointBlankSnarvindur then
-    print("[TempestSoul] Point-blank Snarvindur timing enabled: immediate activation + 0.65s retry window.")
+    print("[TempestSoul] Point-blank Snarvindur timing enabled: immediate activation + 0.35s retry window.")
 end
 local chargeStart = os.clock()
 local lastManaRequest = 0
@@ -26001,6 +26003,9 @@ print("[TempestSoul] Mana charge and Tempest Soul activation sequence completed.
                     pcall(function() vim:SendMouseButtonEvent(0, 0, 0, false, game, 1) end)
                 end
                 if not success then
+                    -- If the routine failed before completing, do not lock out the next
+                    -- PerfectCast event for a full cooldown interval.
+                    tempestSoulLastActivation = math.min(tempestSoulLastActivation, tick() - TEMPEST_SOUL_COOLDOWN)
                     print("[TempestSoul] ERROR:", tostring(err))
                 end
             end
