@@ -26141,6 +26141,8 @@ print("[TempestSoul] G and click sequence completed.")
             local characterConnections = {}
             local attackerSnarvindurEquipped = {}
             local attackerSnarvindurLastEquipped = {}
+            local attackerIgnisEquipped = {}
+            local attackerIgnisLastEquipped = {}
             
             local function disconnect_character_sounds(player)
                 if characterConnections[player] then
@@ -26154,6 +26156,8 @@ print("[TempestSoul] G and click sequence completed.")
                 connectedSounds[player] = nil
                 attackerSnarvindurEquipped[player] = nil
                 attackerSnarvindurLastEquipped[player] = nil
+                attackerIgnisEquipped[player] = nil
+                attackerIgnisLastEquipped[player] = nil
             end
             
             local function connect_sounds(character)
@@ -26171,31 +26175,42 @@ print("[TempestSoul] G and click sequence completed.")
                     return
                 end
                 
-                -- Watch Snarvindur being equipped in the background.
-                -- This does not equip or otherwise change the local player's tools.
-                local alreadyEquippedSnarvindur = FindFirstChild(character, "Snarvindur")
-                attackerSnarvindurEquipped[player] = alreadyEquippedSnarvindur ~= nil
-                if alreadyEquippedSnarvindur then
-                    attackerSnarvindurLastEquipped[player] = os.clock()
-                    print("[TempestSoul] Opponent already has Snarvindur equipped:", player.Name)
+                -- Track both spell tools while they are equipped.
+                local function trackSpellTool(toolName, equippedCache, lastEquippedCache, showDiagnostics)
+                    local alreadyEquipped = FindFirstChild(character, toolName)
+                    equippedCache[player] = alreadyEquipped ~= nil
+                    if alreadyEquipped then
+                        lastEquippedCache[player] = os.clock()
+                        if showDiagnostics then
+                            print("[TempestSoul] Ignis already equipped:", player.Name)
+                        end
+                    end
+
+                    local addedConnection = utility:Connection(character.ChildAdded, function(child)
+                        if child.Name == toolName and child:IsA("Tool") then
+                            equippedCache[player] = true
+                            lastEquippedCache[player] = os.clock()
+                            if showDiagnostics then
+                                print("[TempestSoul] Ignis equipped:", player.Name)
+                            end
+                        end
+                    end)
+                    table.insert(characterConnections[player], addedConnection)
+
+                    local removedConnection = utility:Connection(character.ChildRemoved, function(child)
+                        if child.Name == toolName and child:IsA("Tool") then
+                            equippedCache[player] = false
+                            if showDiagnostics then
+                                print("[TempestSoul] Ignis unequipped:", player.Name)
+                            end
+                        end
+                    end)
+                    table.insert(characterConnections[player], removedConnection)
                 end
 
-                local toolAddedConnection = utility:Connection(character.ChildAdded, function(child)
-                    if child.Name == "Snarvindur" and child:IsA("Tool") then
-                        attackerSnarvindurEquipped[player] = true
-                        attackerSnarvindurLastEquipped[player] = os.clock()
-                        print("[TempestSoul] Opponent equipped Snarvindur:", player.Name)
-                    end
-                end)
-                table.insert(characterConnections[player], toolAddedConnection)
-
-                local toolRemovedConnection = utility:Connection(character.ChildRemoved, function(child)
-                    if child.Name == "Snarvindur" and child:IsA("Tool") then
-                        attackerSnarvindurEquipped[player] = false
-                        print("[TempestSoul] Opponent unequipped Snarvindur:", player.Name)
-                    end
-                end)
-                table.insert(characterConnections[player], toolRemovedConnection)
+                -- Snarvindur tracking stays quiet; Ignis has dedicated diagnostics.
+                trackSpellTool("Snarvindur", attackerSnarvindurEquipped, attackerSnarvindurLastEquipped, false)
+                trackSpellTool("Ignis", attackerIgnisEquipped, attackerIgnisLastEquipped, true)
 
                 local function handleSound(sound)
                     if not utility then return end
@@ -26205,26 +26220,24 @@ print("[TempestSoul] G and click sequence completed.")
                         end
                         local playerHRP = plr.Character.HumanoidRootPart
                         local distance = (playerHRP.Position - characterHRP.Position).Magnitude
-                        if sound.Name == "PerfectCast" then
-                            print("[TempestSoul] PerfectCast sound event. Distance:", math.floor(distance), "Toggle:", Toggles and Toggles.TempestSoul and Toggles.TempestSoul.Value or false)
-                        end
                         if distance <= DETECTION_RANGE then
-                            -- This trigger is independent of Auto Perfect Block.
+                            -- Either spell can trigger Tempest Soul on PerfectCast.
                             if sound.Name == "PerfectCast" and Toggles and Toggles.TempestSoul and Toggles.TempestSoul.Value then
+                                local now = os.clock()
+                                local hasSnarvindur = attackerSnarvindurEquipped[player] == true
+                                    or (attackerSnarvindurLastEquipped[player] and now - attackerSnarvindurLastEquipped[player] <= 1.5)
+                                local hasIgnis = attackerIgnisEquipped[player] == true
+                                    or (attackerIgnisLastEquipped[player] and now - attackerIgnisLastEquipped[player] <= 1.5)
+
                                 print("[TempestSoul] PerfectCast detected from:", player.Name)
-                                local currentlyEquipped = attackerSnarvindurEquipped[player] == true
-                                local lastEquipped = attackerSnarvindurLastEquipped[player]
-                                local equippedRecently = lastEquipped and (os.clock() - lastEquipped <= 1.5)
-                                local hasSnarvindur = currentlyEquipped or equippedRecently
-                                print("[TempestSoul] Snarvindur state cached:", hasSnarvindur,
-                                    "Currently equipped:", currentlyEquipped,
-                                    "Equipped recently:", equippedRecently == true)
-                                if hasSnarvindur then
+                                print("[TempestSoul] Ignis detected:", hasIgnis,
+                                    "Currently equipped:", attackerIgnisEquipped[player] == true,
+                                    "Equipped recently:", attackerIgnisLastEquipped[player] ~= nil and now - attackerIgnisLastEquipped[player] <= 1.5)
+
+                                if hasSnarvindur or hasIgnis then
                                     task.spawn(function()
                                         activateTempestSoul(player)
                                     end)
-                                else
-                                    print("[TempestSoul] Ignored: attacker does not have a Snarvindur child.")
                                 end
                             end
 
