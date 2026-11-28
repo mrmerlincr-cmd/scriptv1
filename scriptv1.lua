@@ -2,9 +2,7 @@ if not game:IsLoaded() then
     game.Loaded:Wait()
 end
 
-local cloneref = function(v)
-    return v
-end
+local cloneref = cloneref or function(v) return v end
 local Services = setmetatable({}, {
     __index = function(self, name)
         local success, result = pcall(game.GetService, game, name)
@@ -25,13 +23,9 @@ local StarterGui = Services.StarterGui
 repeat task.wait() until StarterGui:FindFirstChild("LeaderboardGui")
 
 pcall(function()
-    if type(getconnections) == "function" then
-        local connections = getconnections(Services.ScriptContext.Error)
-
-        for _, v in pairs(connections) do
-            if v.Disable then
-                v:Disable()
-            end
+    if getconnections then
+        for _,v in pairs(getconnections(Services.ScriptContext.Error)) do
+            v:Disable();
         end
     end
 end)
