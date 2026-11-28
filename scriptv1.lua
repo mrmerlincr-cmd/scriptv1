@@ -7353,7 +7353,7 @@ if success then
         local Toggles = library.Toggles
 
         local window = library:CreateWindow({
-            Title = HXD_UserNote and string.format("Hydroxide | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Hydroxide",
+            Title = "Crodoxide",
             NotifySide = "Left",
             Footer = "",
             Center = true,
