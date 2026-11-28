@@ -25,9 +25,13 @@ local StarterGui = Services.StarterGui
 repeat task.wait() until StarterGui:FindFirstChild("LeaderboardGui")
 
 pcall(function()
-    if getconnections then
-        for _,v in pairs(getconnections(Services.ScriptContext.Error)) do
-            v:Disable();
+    if type(getconnections) == "function" then
+        local connections = getconnections(Services.ScriptContext.Error)
+
+        for _, v in pairs(connections) do
+            if v.Disable then
+                v:Disable()
+            end
         end
     end
 end)
