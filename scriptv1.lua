@@ -7605,7 +7605,6 @@ if success then
             Toggles.TempestSoul:OnChanged(function()
                 local value = Toggles.TempestSoul.Value
                 cheat_client.config.tempest_soul = value
-                print("[TempestSoul] Toggle changed:", value)
             end)
 
             Toggles.ParryPingAdjust:OnChanged(function()
@@ -26186,7 +26185,6 @@ print("[TempestSoul] G charge hold and Tempest Soul activation sequence complete
                     equippedMap[player] = existing ~= nil
                     if existing then
                         lastEquippedMap[player] = os.clock()
-                        print("[TempestSoul] Opponent already has " .. toolName .. " equipped:", player.Name)
                     end
                 end
                 cacheAbility("Snarvindur", attackerSnarvindurEquipped, attackerSnarvindurLastEquipped)
@@ -26197,11 +26195,9 @@ print("[TempestSoul] G charge hold and Tempest Soul activation sequence complete
                         if child.Name == "Snarvindur" then
                             attackerSnarvindurEquipped[player] = true
                             attackerSnarvindurLastEquipped[player] = os.clock()
-                            print("[TempestSoul] Opponent equipped Snarvindur:", player.Name)
                         elseif child.Name == "Ignis" then
                             attackerIgnisEquipped[player] = true
                             attackerIgnisLastEquipped[player] = os.clock()
-                            print("[TempestSoul] Opponent equipped Ignis:", player.Name)
                         end
                     end
                 end)
@@ -26211,10 +26207,8 @@ print("[TempestSoul] G charge hold and Tempest Soul activation sequence complete
                     if child:IsA("Tool") then
                         if child.Name == "Snarvindur" then
                             attackerSnarvindurEquipped[player] = false
-                            print("[TempestSoul] Opponent unequipped Snarvindur:", player.Name)
                         elseif child.Name == "Ignis" then
                             attackerIgnisEquipped[player] = false
-                            print("[TempestSoul] Opponent unequipped Ignis:", player.Name)
                         end
                     end
                 end)
@@ -26229,12 +26223,10 @@ print("[TempestSoul] G charge hold and Tempest Soul activation sequence complete
                         local playerHRP = plr.Character.HumanoidRootPart
                         local distance = (playerHRP.Position - characterHRP.Position).Magnitude
                         if sound.Name == "PerfectCast" then
-                            print("[TempestSoul] PerfectCast sound event. Distance:", math.floor(distance), "Toggle:", Toggles and Toggles.TempestSoul and Toggles.TempestSoul.Value or false)
                         end
                         if distance <= DETECTION_RANGE then
                             -- This trigger is independent of Auto Perfect Block.
                             if sound.Name == "PerfectCast" and Toggles and Toggles.TempestSoul and Toggles.TempestSoul.Value then
-                                print("[TempestSoul] PerfectCast detected from:", player.Name)
                                 local snarvindurEquipped = attackerSnarvindurEquipped[player] == true
                                 local snarvindurLast = attackerSnarvindurLastEquipped[player]
                                 local snarvindurRecent = snarvindurLast and (os.clock() - snarvindurLast <= 1.5)
@@ -26243,14 +26235,11 @@ print("[TempestSoul] G charge hold and Tempest Soul activation sequence complete
                                 local ignisRecent = ignisLast and (os.clock() - ignisLast <= 1.5)
                                 local hasSnarvindur = snarvindurEquipped or snarvindurRecent
                                 local hasIgnis = ignisEquipped or ignisRecent
-                                print("[TempestSoul] Ability state cached - Snarvindur:", hasSnarvindur,
-                                    "Ignis:", hasIgnis)
                                 if hasSnarvindur or hasIgnis then
                                     task.spawn(function()
                                         activateTempestSoul(player)
                                     end)
                                 else
-                                    print("[TempestSoul] Ignored: attacker has neither Snarvindur nor Ignis equipped.")
                                 end
                             end
 
