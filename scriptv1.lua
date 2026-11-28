@@ -25902,15 +25902,15 @@ end
                     end
                     print("[TempestSoul] Tempest Soul equipped.")
 
-print("[TempestSoul] Starting immediate Tempest Soul activation and short mana charge...")
+print("[TempestSoul] FAST CLOSE-RANGE mode: immediate activation + rapid retries...")
 
 -- Hold G while charging, as the normal Tempest Soul input sequence expects.
 -- Keep the charge window short and retry activation during that window.
 local manaChargeStarted = false
-local manaChargeDuration = 0.75
+local manaChargeDuration = 0.50
 local manaRequestInterval = 0.10
-local activationAttemptInterval = 0.05
-local activationClickDuration = 0.01
+local activationAttemptInterval = 0.01 -- 10 ms retry interval
+local activationClickDuration = 0.01 -- keep a short pulse so the game can register the click
 local chargeStart = os.clock()
 local lastManaRequest = 0
 local lastActivationAttempt = 0
@@ -25962,7 +25962,7 @@ end
 
 if manaChargeStarted and utility and utility.decharge_mana then
     utility:decharge_mana()
-    print("[TempestSoul] Mana charge released after 0.75 seconds.")
+    print("[TempestSoul] Mana charge released after 0.50 seconds.")
 end
 if gDown then
     vim:SendKeyEvent(false, Enum.KeyCode.G, false, game)
