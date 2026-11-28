@@ -25832,8 +25832,9 @@ end
             local tempestSoulLastActivation = 0
             local TEMPEST_SOUL_COOLDOWN = 1.0
 
-            local function activateTempestSoul(attackingPlayer)
-                print("[TempestSoul] Activation routine started.")
+            local function activateTempestSoul(attackingPlayer, attackingAbility, attackDistance)
+                print("[TempestSoul] Activation routine started. Ability:", attackingAbility or "Unknown",
+                    "Distance:", attackDistance and math.floor(attackDistance) or "Unknown")
 
                 if not (Toggles and Toggles.TempestSoul and Toggles.TempestSoul.Value) then
                     print("[TempestSoul] Stopped: toggle is off or unavailable.")
@@ -25907,10 +25908,18 @@ print("[TempestSoul] FAST CLOSE-RANGE mode: immediate activation + rapid retries
 -- Hold G while charging, as the normal Tempest Soul input sequence expects.
 -- Keep the charge window short and retry activation during that window.
 local manaChargeStarted = false
-local manaChargeDuration = 0.50
+-- Keep Ignis on its proven timing. At point-blank range, Snarvindur's
+-- projectile has almost no travel time, so keep the activation retry window
+-- alive slightly longer after the immediate first activation attempt.
+local isPointBlankSnarvindur = attackingAbility == "Snarvindur"
+    and attackDistance ~= nil and attackDistance <= 20
+local manaChargeDuration = isPointBlankSnarvindur and 0.65 or 0.50
 local manaRequestInterval = 0.10
 local activationAttemptInterval = 0.01 -- 10 ms retry interval
 local activationClickDuration = 0.01 -- keep a short pulse so the game can register the click
+if isPointBlankSnarvindur then
+    print("[TempestSoul] Point-blank Snarvindur timing enabled: immediate activation + 0.65s retry window.")
+end
 local chargeStart = os.clock()
 local lastManaRequest = 0
 local lastActivationAttempt = 0
@@ -25962,7 +25971,7 @@ end
 
 if manaChargeStarted and utility and utility.decharge_mana then
     utility:decharge_mana()
-    print("[TempestSoul] Mana charge released after 0.50 seconds.")
+    print("[TempestSoul] Mana charge released after", string.format("%.2f", manaChargeDuration), "seconds.")
 end
 if gDown then
     vim:SendKeyEvent(false, Enum.KeyCode.G, false, game)
@@ -26293,8 +26302,9 @@ print("[TempestSoul] Mana charge and Tempest Soul activation sequence completed.
                                 print("[TempestSoul] Ability state cached - Snarvindur:", hasSnarvindur,
                                     "Ignis:", hasIgnis)
                                 if hasSnarvindur or hasIgnis then
+                                    local attackingAbility = hasSnarvindur and "Snarvindur" or "Ignis"
                                     task.spawn(function()
-                                        activateTempestSoul(player)
+                                        activateTempestSoul(player, attackingAbility, distance)
                                     end)
                                 else
                                     print("[TempestSoul] Ignored: attacker has neither Snarvindur nor Ignis equipped.")
