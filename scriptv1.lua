@@ -441,13 +441,13 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
             anti_confusion = false,
 
             auto_perfect_block = false,
+            tempest_soul = false,
             parry_viribus = false,
             parry_owlslash = false,
             parry_shadowrush = false,
             parry_verdien = false,
             parry_grapple = false,
 	    parry_snarvindur = false,
-            tempest_soul = false,
 
             parry_ping_adjust = true,
             parry_custom_delay = false,
@@ -7459,19 +7459,18 @@ if success then
                 Default = cheat_client.config.auto_perfect_block
             })
 
+            group_auto_parry:AddToggle("TempestSoul", {
+                Text = "Auto Tempest Soul",
+                Default = cheat_client.config.tempest_soul,
+                Tooltip = "Uses Tempest Soul when an enemy with Snarvindur plays PerfectCast"
+            })
+
             group_auto_parry:AddDropdown("ParryAbilities", {
                 Values = {"Viribus", "Owlslash", "Shadowrush", "Verdien", "Grapple", "Snarvindur"},
                 Default = 1,
                 Multi = true,
                 Text = "Parry Abilities",
                 Tooltip = "Select which abilities to auto parry"
-            })
-
-            local group_tempest_soul = Tabs.Combat:AddRightGroupbox("Tempest Soul")
-            group_tempest_soul:AddToggle("TempestSoul", {
-                Text = "Enable Tempest Soul",
-                Default = cheat_client.config.tempest_soul,
-                Tooltip = "Automatically activate Tempest Soul when an enemy casts Snarvindur"
             })
 
             local group_parry_settings = Tabs.Combat:AddLeftGroupbox("Parry Settings")
@@ -7604,7 +7603,9 @@ if success then
             end)
 
             Toggles.TempestSoul:OnChanged(function()
-                cheat_client.config.tempest_soul = Toggles.TempestSoul.Value
+                local value = Toggles.TempestSoul.Value
+                cheat_client.config.tempest_soul = value
+                print("[TempestSoul] Toggle changed:", value)
             end)
 
             Toggles.ParryPingAdjust:OnChanged(function()
@@ -23660,27 +23661,36 @@ if success then
 
                 updateClickMenuHealth(player)
 
-  if tempest.Parent ~= character then return end
+                local tags = {}
+                local spells = {}
+                local skills = {}
 
-    -- Press G
-    vim:SendKeyEvent(true, Enum.KeyCode.G, false, game)
-    task.wait(0.15)
-    vim:SendKeyEvent(false, Enum.KeyCode.G, false, game)
+                if player.Character then
+                    local success, playerTags = pcall(function()
+                        return Services.CollectionService:GetTags(player.Character)
+                    end)
+                    if success and playerTags then
+                        tags = playerTags
+                    end
+                end
 
-    task.wait(0.2)
-
-    -- Left-click
-    vim:SendMouseButtonEvent(0, 0, 0, true, game, 1)
-    task.wait(0.05)
-    vim:SendMouseButtonEvent(0, 0, 0, false, game, 1)
-
-    -- Switch back to Dagger
-    task.wait(0.2)
-
-    if dagger.Parent == backpack then
-        humanoid:EquipTool(dagger)
-    end
-end
+                local backpack = FindFirstChild(player, "Backpack")
+                if backpack then
+                    for _, item in ipairs(backpack:GetChildren()) do
+                        if item:IsA("Tool") then
+                            if FindFirstChild(item, "Spell") then
+                                table.insert(spells, item.Name)
+                            end
+                            if FindFirstChild(item, "Skill") or FindFirstChild(item, "SkillSpell") then
+                                table.insert(skills, item.Name)
+                            end
+                        elseif item:IsA("Folder") then
+                            if FindFirstChild(item, "Skill") then
+                                table.insert(skills, item.Name)
+                            end
+                        end
+                    end
+                end
 
                 if player.Character then
                     for _, item in ipairs(player.Character:GetChildren()) do
@@ -25817,6 +25827,118 @@ end
                 ["ShadowrushCharge"] = {delay = 0.05, blockDuration = 0.3, requiresVisibility = true},
                 ["PerfectCast"] = {delay = 0, blockDuration = 0.25, requiresVisibility = true}
             }
+
+            -- Auto Tempest Soul diagnostics and activation.
+            local tempestSoulLastActivation = 0
+            local TEMPEST_SOUL_COOLDOWN = 1.0
+
+            local function activateTempestSoul(attackingPlayer)
+                print("[TempestSoul] Activation routine started.")
+
+                if not (Toggles and Toggles.TempestSoul and Toggles.TempestSoul.Value) then
+                    print("[TempestSoul] Stopped: toggle is off or unavailable.")
+                    return
+                end
+
+                local now = tick()
+                if now - tempestSoulLastActivation < TEMPEST_SOUL_COOLDOWN then
+                    print("[TempestSoul] Stopped: cooldown.")
+                    return
+                end
+
+                local character = plr.Character
+                if not character then
+                    print("[TempestSoul] Stopped: local character not found.")
+                    return
+                end
+
+                local backpack = FindFirstChildOfClass(plr, "Backpack")
+                local humanoid = FindFirstChildOfClass(character, "Humanoid")
+                if not backpack then
+                    print("[TempestSoul] Stopped: Backpack not found.")
+                    return
+                end
+                if not humanoid then
+                    print("[TempestSoul] Stopped: Humanoid not found.")
+                    return
+                end
+
+                local tempest = FindFirstChild(character, "Tempest Soul")
+                    or FindFirstChild(backpack, "Tempest Soul")
+                local dagger = FindFirstChild(character, "Dagger")
+                    or FindFirstChild(backpack, "Dagger")
+
+                print("[TempestSoul] Tempest Soul found:", tempest ~= nil)
+                print("[TempestSoul] Dagger found:", dagger ~= nil)
+
+                if not tempest or not tempest:IsA("Tool") then
+                    print("[TempestSoul] Stopped: Tool named 'Tempest Soul' not found.")
+                    return
+                end
+                if not dagger or not dagger:IsA("Tool") then
+                    print("[TempestSoul] Stopped: Tool named 'Dagger' not found.")
+                    return
+                end
+
+                tempestSoulLastActivation = now
+
+                local gDown = false
+                local mouseDown = false
+                local success, err = pcall(function()
+                    if tempest.Parent ~= character then
+                        print("[TempestSoul] Equipping Tempest Soul...")
+                        humanoid:EquipTool(tempest)
+                        task.wait(0.3)
+                    else
+                        print("[TempestSoul] Tempest Soul already equipped.")
+                    end
+
+                    if tempest.Parent ~= character then
+                        error("Tempest Soul did not equip.")
+                    end
+                    print("[TempestSoul] Tempest Soul equipped.")
+
+                    print("[TempestSoul] Sending G key down...")
+                    vim:SendKeyEvent(true, Enum.KeyCode.G, false, game)
+                    gDown = true
+                    task.wait(0.15)
+                    vim:SendKeyEvent(false, Enum.KeyCode.G, false, game)
+                    gDown = false
+                    print("[TempestSoul] G key press sent.")
+
+                    task.wait(0.2)
+                    print("[TempestSoul] Sending left-click...")
+                    vim:SendMouseButtonEvent(0, 0, 0, true, game, 1)
+                    mouseDown = true
+                    task.wait(0.05)
+                    vim:SendMouseButtonEvent(0, 0, 0, false, game, 1)
+                    mouseDown = false
+                    print("[TempestSoul] Left-click sent.")
+
+                    task.wait(0.25)
+                    if dagger.Parent == backpack then
+                        print("[TempestSoul] Switching back to Dagger...")
+                        humanoid:EquipTool(dagger)
+                        task.wait(0.15)
+                    elseif dagger.Parent == character then
+                        print("[TempestSoul] Dagger is already equipped.")
+                    else
+                        print("[TempestSoul] Warning: Dagger is no longer in Character or Backpack.")
+                    end
+                    print("[TempestSoul] Routine finished.")
+                end)
+
+                -- Release inputs even if an earlier input call errors.
+                if gDown then
+                    pcall(function() vim:SendKeyEvent(false, Enum.KeyCode.G, false, game) end)
+                end
+                if mouseDown then
+                    pcall(function() vim:SendMouseButtonEvent(0, 0, 0, false, game, 1) end)
+                end
+                if not success then
+                    print("[TempestSoul] ERROR:", tostring(err))
+                end
+            end
             
             local function blockInputs()
                 INPUT_BLOCKED = true
@@ -26010,48 +26132,6 @@ end
                 end
             end
 
-            local tempestSoulLastActivation = 0
-            local TEMPEST_SOUL_COOLDOWN = 0.75
-
-            local function activateTempestSoul()
-                if not (Toggles and Toggles.TempestSoul and Toggles.TempestSoul.Value) then
-                    return
-                end
-
-                local now = tick()
-                if now - tempestSoulLastActivation < TEMPEST_SOUL_COOLDOWN then
-                    return
-                end
-
-                local character = plr.Character
-                if not character then return end
-
-                local backpack = FindFirstChildOfClass(plr, "Backpack")
-                local item = FindFirstChild(character, "Tempest Soul")
-                if not item and backpack then
-                    item = FindFirstChild(backpack, "Tempest Soul")
-                end
-
-                if not item or not item:IsA("Tool") then
-                    return
-                end
-
-                local humanoid = FindFirstChildOfClass(character, "Humanoid")
-                if not humanoid then return end
-
-                tempestSoulLastActivation = now
-                if item.Parent ~= character then
-                    humanoid:EquipTool(item)
-                    task.wait(0.05)
-                end
-
-                if item.Parent == character then
-                    pcall(function()
-                        item:Activate()
-                    end)
-                end
-            end
-
             local connectedSounds = {}
             local characterConnections = {}
             
@@ -26090,7 +26170,24 @@ end
                         end
                         local playerHRP = plr.Character.HumanoidRootPart
                         local distance = (playerHRP.Position - characterHRP.Position).Magnitude
+                        if sound.Name == "PerfectCast" then
+                            print("[TempestSoul] PerfectCast sound event. Distance:", math.floor(distance), "Toggle:", Toggles and Toggles.TempestSoul and Toggles.TempestSoul.Value or false)
+                        end
                         if distance <= DETECTION_RANGE then
+                            -- This trigger is independent of Auto Perfect Block.
+                            if sound.Name == "PerfectCast" and Toggles and Toggles.TempestSoul and Toggles.TempestSoul.Value then
+                                print("[TempestSoul] PerfectCast detected from:", player.Name)
+                                local hasSnarvindur = FindFirstChild(character, "Snarvindur")
+                                print("[TempestSoul] Attacker has Snarvindur:", hasSnarvindur ~= nil)
+                                if hasSnarvindur then
+                                    task.spawn(function()
+                                        activateTempestSoul(player)
+                                    end)
+                                else
+                                    print("[TempestSoul] Ignored: attacker does not have a Snarvindur child.")
+                                end
+                            end
+
                             if sound.Name == "OwlSlash" and shared and Toggles and Toggles.AutoPerfectBlock and Toggles.AutoPerfectBlock.Value and Options.ParryAbilities.Value["Owlslash"] then
                                 if plr.Character and FindFirstChild(plr.Character, "AIRSLASH") then
                                     local soundInfo = AUTO_PARRY_SOUNDS[sound.Name]
@@ -26155,14 +26252,6 @@ Options.ParryAbilities.Value["Snarvindur"] then
                                             end
                                         end)
                                     end
-                                end
-                            end
-
-                            -- Independent of Auto Perfect Block: Tempest Soul has its own toggle.
-                            if sound.Name == "PerfectCast" and Toggles and Toggles.TempestSoul and Toggles.TempestSoul.Value then
-                                local hasSnarvindur = FindFirstChild(character, "Snarvindur")
-                                if hasSnarvindur then
-                                    task.spawn(activateTempestSoul)
                                 end
                             end
                         end
