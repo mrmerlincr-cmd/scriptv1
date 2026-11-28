@@ -7353,7 +7353,7 @@ if success then
         local Toggles = library.Toggles
 
         local window = library:CreateWindow({
-            Title = "Crodoxide",
+            Title = HXD_UserNote and string.format("Hydroxide | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Hydroxide",
             NotifySide = "Left",
             Footer = "",
             Center = true,
@@ -7605,6 +7605,7 @@ if success then
             Toggles.TempestSoul:OnChanged(function()
                 local value = Toggles.TempestSoul.Value
                 cheat_client.config.tempest_soul = value
+
             end)
 
             Toggles.ParryPingAdjust:OnChanged(function()
@@ -25804,7 +25805,7 @@ end
         end
 
         do
-            local DETECTION_RANGE = 30
+            local DETECTION_RANGE = 100
             local AUTO_PARRY_COOLDOWN = 0.1
             local LAST_PARRY = 0
             local EARTH_PILLAR_PARRY_DISTANCE = 10
@@ -25831,34 +25832,33 @@ end
             local tempestSoulLastActivation = 0
             local TEMPEST_SOUL_COOLDOWN = 1.0
 
-            local function activateTempestSoul(attackingPlayer)
-                print("[TempestSoul] Activation routine started.")
+            local function activateTempestSoul(attackingPlayer, attackingAbility, attackDistance)
 
                 if not (Toggles and Toggles.TempestSoul and Toggles.TempestSoul.Value) then
-                    print("[TempestSoul] Stopped: toggle is off or unavailable.")
+
                     return
                 end
 
                 local now = tick()
                 if now - tempestSoulLastActivation < TEMPEST_SOUL_COOLDOWN then
-                    print("[TempestSoul] Stopped: cooldown.")
+
                     return
                 end
 
                 local character = plr.Character
                 if not character then
-                    print("[TempestSoul] Stopped: local character not found.")
+
                     return
                 end
 
                 local backpack = FindFirstChildOfClass(plr, "Backpack")
                 local humanoid = FindFirstChildOfClass(character, "Humanoid")
                 if not backpack then
-                    print("[TempestSoul] Stopped: Backpack not found.")
+
                     return
                 end
                 if not humanoid then
-                    print("[TempestSoul] Stopped: Humanoid not found.")
+
                     return
                 end
 
@@ -25867,15 +25867,14 @@ end
                 local dagger = FindFirstChild(character, "Dagger")
                     or FindFirstChild(backpack, "Dagger")
 
-                print("[TempestSoul] Tempest Soul found:", tempest ~= nil)
-                print("[TempestSoul] Dagger found:", dagger ~= nil)
+
 
                 if not tempest or not tempest:IsA("Tool") then
-                    print("[TempestSoul] Stopped: Tool named 'Tempest Soul' not found.")
+
                     return
                 end
                 if not dagger or not dagger:IsA("Tool") then
-                    print("[TempestSoul] Stopped: Tool named 'Dagger' not found.")
+
                     return
                 end
 
@@ -25885,55 +25884,107 @@ end
                 local mouseDown = false
                 local success, err = pcall(function()
                     if tempest.Parent ~= character then
-                        print("[TempestSoul] Equipping Tempest Soul...")
+
                         humanoid:EquipTool(tempest)
                         local equipStart = os.clock()
                         repeat
                             task.wait()
                         until tempest.Parent == character or os.clock() - equipStart >= 0.15
-                        print("[TempestSoul] Equip wait:", math.floor((os.clock() - equipStart) * 1000), "ms")
+
                     else
-                        print("[TempestSoul] Tempest Soul already equipped.")
+
                     end
 
                     if tempest.Parent ~= character then
                         error("Tempest Soul did not equip.")
                     end
-                    print("[TempestSoul] Tempest Soul equipped.")
 
-print("[TempestSoul] Holding G to charge mana; Tempest Soul will activate halfway through...")
 
--- Hold G for 1.5 seconds total. Trigger Tempest Soul at the halfway point
--- while G is still held so the charge has time to build before activation.
+-- Hold G while charging, as the normal Tempest Soul input sequence expects.
+-- Keep the charge window short and retry activation during that window.
+local manaChargeStarted = false
+-- Keep Ignis on its proven timing. At point-blank range, Snarvindur's
+-- projectile has almost no travel time, so keep the activation retry window
+-- alive slightly longer after the immediate first activation attempt.
+local isPointBlankSnarvindur = attackingAbility == "Snarvindur"
+    and attackDistance ~= nil and attackDistance <= 20
+-- A longer hold was making the point-blank response feel late.
+-- Keep the first attempt immediate and use a shorter retry window for Snarvindur.
+local manaChargeDuration = isPointBlankSnarvindur and 0.35 or 0.50
+local manaRequestInterval = 0.10
+local activationAttemptInterval = 0.01 -- 10 ms retry interval
+local activationClickDuration = 0.01 -- keep a short pulse so the game can register the click
+if isPointBlankSnarvindur then
+
+end
+local chargeStart = os.clock()
+local lastManaRequest = 0
+local lastActivationAttempt = 0
+
+local function attemptTempestActivation()
+    vim:SendMouseButtonEvent(0, 0, 0, true, game, 1)
+    mouseDown = true
+    task.wait(activationClickDuration)
+    vim:SendMouseButtonEvent(0, 0, 0, false, game, 1)
+    mouseDown = false
+end
+
+-- Press/hold G and press Tempest Soul in the same uninterrupted input burst.
+-- Do not yield or call the mana helper between the two initial input-down events.
 vim:SendKeyEvent(true, Enum.KeyCode.G, false, game)
 gDown = true
-
-task.wait(0.75)
-
 vim:SendMouseButtonEvent(0, 0, 0, true, game, 1)
 mouseDown = true
-task.wait(0.03)
+
+-- Start the mana request while both inputs are held, then release only the click.
+if utility and utility.charge_mana and mana_remote then
+    utility:charge_mana()
+    manaChargeStarted = true
+    lastManaRequest = os.clock()
+end
+task.wait(activationClickDuration)
 vim:SendMouseButtonEvent(0, 0, 0, false, game, 1)
 mouseDown = false
+lastActivationAttempt = os.clock()
 
--- Keep charging for the remainder of the hold window.
-task.wait(0.75)
-vim:SendKeyEvent(false, Enum.KeyCode.G, false, game)
-gDown = false
+while os.clock() - chargeStart < manaChargeDuration do
+    local now = os.clock()
+    local currentCharacter = plr.Character
 
-print("[TempestSoul] G charge hold and Tempest Soul activation sequence completed.")
+    -- Match the normal mana helper cadence; do not spam the remote every frame.
+    if manaChargeStarted and utility and utility.charge_mana
+        and currentCharacter and not FindFirstChild(currentCharacter, "Charge")
+        and now - lastManaRequest >= manaRequestInterval then
+        utility:charge_mana()
+        lastManaRequest = now
+    end
 
+    if now - lastActivationAttempt >= activationAttemptInterval then
+        attemptTempestActivation()
+        lastActivationAttempt = os.clock()
+    end
+    task.wait()
+end
+
+if manaChargeStarted and utility and utility.decharge_mana then
+    utility:decharge_mana()
+
+end
+if gDown then
+    vim:SendKeyEvent(false, Enum.KeyCode.G, false, game)
+    gDown = false
+end
+
+
+                    if attackingAbility ~= "Snarvindur" then
                     task.wait(0.25)
                     if dagger.Parent == backpack then
-                        print("[TempestSoul] Switching back to Dagger...")
+
                         humanoid:EquipTool(dagger)
                         task.wait(0.15)
-                    elseif dagger.Parent == character then
-                        print("[TempestSoul] Dagger is already equipped.")
-                    else
-                        print("[TempestSoul] Warning: Dagger is no longer in Character or Backpack.")
                     end
-                    print("[TempestSoul] Routine finished.")
+                    end
+
                 end)
 
                 -- Release inputs even if an earlier input call errors.
@@ -25944,7 +25995,10 @@ print("[TempestSoul] G charge hold and Tempest Soul activation sequence complete
                     pcall(function() vim:SendMouseButtonEvent(0, 0, 0, false, game, 1) end)
                 end
                 if not success then
-                    print("[TempestSoul] ERROR:", tostring(err))
+                    -- If the routine failed before completing, do not lock out the next
+                    -- PerfectCast event for a full cooldown interval.
+                    tempestSoulLastActivation = math.min(tempestSoulLastActivation, tick() - TEMPEST_SOUL_COOLDOWN)
+
                 end
             end
             
@@ -26147,6 +26201,19 @@ print("[TempestSoul] G charge hold and Tempest Soul activation sequence complete
             local attackerIgnisEquipped = {}
             local attackerIgnisLastEquipped = {}
             
+            local function preEquipTempestSoul()
+                if not (Toggles and Toggles.TempestSoul and Toggles.TempestSoul.Value) then return end
+                local character = plr.Character
+                if not character then return end
+                local backpack = FindFirstChildOfClass(plr, "Backpack")
+                local humanoid = FindFirstChildOfClass(character, "Humanoid")
+                if not backpack or not humanoid then return end
+                local tempest = FindFirstChild(character, "Tempest Soul") or FindFirstChild(backpack, "Tempest Soul")
+                if tempest and tempest:IsA("Tool") and tempest.Parent ~= character then
+                    pcall(function() humanoid:EquipTool(tempest) end)
+                end
+            end
+
             local function disconnect_character_sounds(player)
                 if characterConnections[player] then
                     for _, connection in pairs(characterConnections[player]) do
@@ -26179,12 +26246,14 @@ print("[TempestSoul] G charge hold and Tempest Soul activation sequence complete
                 end
                 
                 -- Watch Snarvindur and Ignis being equipped in the background.
-                -- This does not equip or otherwise change the local player's tools.
+                -- Pre-equip Tempest Soul when Snarvindur is observed.
                 local function cacheAbility(toolName, equippedMap, lastEquippedMap)
                     local existing = FindFirstChild(character, toolName)
                     equippedMap[player] = existing ~= nil
                     if existing then
                         lastEquippedMap[player] = os.clock()
+                        if toolName == "Snarvindur" then task.spawn(preEquipTempestSoul) end
+
                     end
                 end
                 cacheAbility("Snarvindur", attackerSnarvindurEquipped, attackerSnarvindurLastEquipped)
@@ -26195,9 +26264,12 @@ print("[TempestSoul] G charge hold and Tempest Soul activation sequence complete
                         if child.Name == "Snarvindur" then
                             attackerSnarvindurEquipped[player] = true
                             attackerSnarvindurLastEquipped[player] = os.clock()
+                            task.spawn(preEquipTempestSoul)
+
                         elseif child.Name == "Ignis" then
                             attackerIgnisEquipped[player] = true
                             attackerIgnisLastEquipped[player] = os.clock()
+
                         end
                     end
                 end)
@@ -26207,8 +26279,10 @@ print("[TempestSoul] G charge hold and Tempest Soul activation sequence complete
                     if child:IsA("Tool") then
                         if child.Name == "Snarvindur" then
                             attackerSnarvindurEquipped[player] = false
+
                         elseif child.Name == "Ignis" then
                             attackerIgnisEquipped[player] = false
+
                         end
                     end
                 end)
@@ -26223,10 +26297,12 @@ print("[TempestSoul] G charge hold and Tempest Soul activation sequence complete
                         local playerHRP = plr.Character.HumanoidRootPart
                         local distance = (playerHRP.Position - characterHRP.Position).Magnitude
                         if sound.Name == "PerfectCast" then
+
                         end
                         if distance <= DETECTION_RANGE then
                             -- This trigger is independent of Auto Perfect Block.
                             if sound.Name == "PerfectCast" and Toggles and Toggles.TempestSoul and Toggles.TempestSoul.Value then
+
                                 local snarvindurEquipped = attackerSnarvindurEquipped[player] == true
                                 local snarvindurLast = attackerSnarvindurLastEquipped[player]
                                 local snarvindurRecent = snarvindurLast and (os.clock() - snarvindurLast <= 1.5)
@@ -26235,11 +26311,14 @@ print("[TempestSoul] G charge hold and Tempest Soul activation sequence complete
                                 local ignisRecent = ignisLast and (os.clock() - ignisLast <= 1.5)
                                 local hasSnarvindur = snarvindurEquipped or snarvindurRecent
                                 local hasIgnis = ignisEquipped or ignisRecent
+
                                 if hasSnarvindur or hasIgnis then
+                                    local attackingAbility = hasSnarvindur and "Snarvindur" or "Ignis"
                                     task.spawn(function()
-                                        activateTempestSoul(player)
+                                        activateTempestSoul(player, attackingAbility, distance)
                                     end)
                                 else
+
                                 end
                             end
 
