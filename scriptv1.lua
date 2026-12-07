@@ -26396,7 +26396,7 @@ Options.ParryAbilities.Value["Snarvindur"] then
                                 local soundInfo = AUTO_PARRY_SOUNDS[sound.Name]
                                 local hasSnarvindur = FindFirstChild(character, "Snarvindur")
 
-                                if hasSnarvindur and distance <= 25 then
+                                if hasSnarvindur and distance <= 10 then
                                     local ignoreVisibility = shared and Toggles.ParryIgnoreVisibility and Toggles.ParryIgnoreVisibility.Value
                                     local should_parry = ignoreVisibility or not soundInfo.requiresVisibility or is_visible(characterHRP)
                                     if should_parry then
