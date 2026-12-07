@@ -26357,7 +26357,7 @@ end
                                         end)
                                     end
                                 end
-                            elseif sound.Name == "PerfectCast" and shared and Toggles and Toggles.AutoPerfectBlock and Toggles.AutoPerfectBlock.Value and Options.ParryAbilities.Value["Verdien"] then
+                            elseif sound.Name == "PerfectCast" and shared and Toggles and Toggles.AutoPerfectBlock and Toggles.AutoPerfectBlock.Value and Options.ParryAbilities.Value["Verdien"] and (FindFirstChild(character, "Verdien") or FindFirstChild(character, "New Verdien")) then
                                 local soundInfo = AUTO_PARRY_SOUNDS[sound.Name]
                                 local hasVerdien = FindFirstChild(character, "Verdien") or FindFirstChild(character, "New Verdien")
 
@@ -26373,7 +26373,7 @@ end
                                     end
                                 end
 
-						elseif sound.Name == "PerfectCast" and shared and Toggles and Toggles.AutoPerfectBlock and Toggles.AutoPerfectBlock.Value and Options.ParryAbilities.Value["Viribus"] then
+						elseif sound.Name == "PerfectCast" and shared and Toggles and Toggles.AutoPerfectBlock and Toggles.AutoPerfectBlock.Value and Options.ParryAbilities.Value["Viribus"] and FindFirstChild(character, "Viribus") then
                                 local soundInfo = AUTO_PARRY_SOUNDS[sound.Name]
                                 local hasViribus = FindFirstChild(character, "Viribus")
 
