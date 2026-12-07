@@ -26375,7 +26375,7 @@ end
 
 						elseif sound.Name == "PerfectCast" and shared and Toggles and Toggles.AutoPerfectBlock and Toggles.AutoPerfectBlock.Value and Options.ParryAbilities.Value["Viribus"] then
                                 local soundInfo = AUTO_PARRY_SOUNDS[sound.Name]
-                                local hasVerdien = FindFirstChild(character, "Viribus")
+                                local hasViribus = FindFirstChild(character, "Viribus")
 
                                 if hasViribus then
                                     local ignoreVisibility = shared and Toggles.ParryIgnoreVisibility and Toggles.ParryIgnoreVisibility.Value
