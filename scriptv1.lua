@@ -26372,6 +26372,23 @@ end
                                         end)
                                     end
                                 end
+
+						elseif sound.Name == "PerfectCast" and shared and Toggles and Toggles.AutoPerfectBlock and Toggles.AutoPerfectBlock.Value and Options.ParryAbilities.Value["Viribus"] then
+                                local soundInfo = AUTO_PARRY_SOUNDS[sound.Name]
+                                local hasVerdien = FindFirstChild(character, "Viribus")
+
+                                if hasViribus then
+                                    local ignoreVisibility = shared and Toggles.ParryIgnoreVisibility and Toggles.ParryIgnoreVisibility.Value
+                                    local should_parry = ignoreVisibility or not soundInfo.requiresVisibility or is_visible(characterHRP)
+                                    if should_parry then
+                                        task.spawn(function()
+                                            if shared then
+                                                performAutoParry(soundInfo.delay, soundInfo.blockDuration, true, player)
+                                            end
+                                        end)
+                                    end
+                                end
+						
 			    elseif sound.Name == "PerfectCast" and shared and Toggles and Toggles.AutoPerfectBlock and Toggles.AutoPerfectBlock.Value and
 Options.ParryAbilities.Value["Snarvindur"] then
                                 local soundInfo = AUTO_PARRY_SOUNDS[sound.Name]
