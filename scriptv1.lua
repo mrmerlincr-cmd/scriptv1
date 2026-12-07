@@ -26098,7 +26098,7 @@ end
                 return false
             end
 
-            local function performAutoParry(delay, blockDuration, useVim, attackingPlayer)
+            local function performAutoParry(delay, blockDuration, useVim, attackingPlayer, immediate)
                 if attackingPlayer and cheat_client:is_friendly(attackingPlayer) then
                     return
                 end
@@ -26123,7 +26123,9 @@ end
                 blockDuration = blockDuration or 0.3
                 
                 local adjustedDelay = delay or 0
-                if Toggles and Toggles.ParryCustomDelay and Toggles.ParryCustomDelay.Value then
+                if immediate then
+                    adjustedDelay = 0
+                elseif Toggles and Toggles.ParryCustomDelay and Toggles.ParryCustomDelay.Value then
                     local customDelayMs = Options.ParryCustomDelayMs.Value
                     adjustedDelay = adjustedDelay + (customDelayMs / 1000)
                 elseif Toggles.ParryPingAdjust.Value then
@@ -26394,15 +26396,13 @@ Options.ParryAbilities.Value["Snarvindur"] then
                                 local soundInfo = AUTO_PARRY_SOUNDS[sound.Name]
                                 local hasSnarvindur = FindFirstChild(character, "Snarvindur")
 
-                                if hasSnarvindur and distance <= 10 then
+                                if hasSnarvindur and distance <= 20 then
                                     local ignoreVisibility = shared and Toggles.ParryIgnoreVisibility and Toggles.ParryIgnoreVisibility.Value
                                     local should_parry = ignoreVisibility or not soundInfo.requiresVisibility or is_visible(characterHRP)
                                     if should_parry then
-                                        task.spawn(function()
-                                            if shared then
-                                                performAutoParry(soundInfo.delay, soundInfo.blockDuration, true, player)
-                                            end
-                                        end)
+                                        if shared then
+                                            performAutoParry(0, soundInfo.blockDuration, true, player, true)
+                                        end
                                     end
                                 end
                             end
