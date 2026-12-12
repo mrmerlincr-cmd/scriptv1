@@ -26491,11 +26491,11 @@ Options.ParryAbilities.Value["Snarvindur"] then
                 if not (Toggles and Toggles.AutoPerfectBlock and Toggles.AutoPerfectBlock.Value and Options.ParryAbilities.Value["Viribus"]) then return end
                 if not model:IsA("Model") then return end
 
-                local viribusviribuscrater = WaitForChild(model, "viribusviribuscrater", 1)
-                if not viribusviribuscrater then return end
+                local viribuscrater = WaitForChild(model, "viribuscrater", 1)
+                if not viribuscrater then return end
 
-                if viribusviribuscrater:IsA("Model") then
-                    viribusviribuscrater = viribusviribuscrater.PrimaryPart or FindFirstChildWhichIsA(viribuscrater, "BasePart")
+                if viribuscrater:IsA("Model") then
+                    viribuscrater = viribuscrater.PrimaryPart or FindFirstChildWhichIsA(viribuscrater, "BasePart")
                     if not viribuscrater then return end
                 end
 
