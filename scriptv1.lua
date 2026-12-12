@@ -9279,7 +9279,7 @@ if success then
                             if container == workspace.Thrown then
                                 local model = part.Parent
                                 while model and model ~= workspace do
-                                    if model:IsA("Model") and model.Name == "ViribusPillar" then
+                                    if model:IsA("Model") and model.Name == "EarthPillar" then
                                         return false
                                     end
                                     model = model.Parent
@@ -25808,8 +25808,8 @@ end
             local DETECTION_RANGE = 100
             local AUTO_PARRY_COOLDOWN = 0.1
             local LAST_PARRY = 0
-            local VIRIBUS_PILLAR_PARRY_DISTANCE = 10
-            local VIRIBUS_PILLAR_BLOCK_DURATION = 0.45
+            local EARTH_PILLAR_PARRY_DISTANCE = 10
+            local EARTH_PILLAR_BLOCK_DURATION = 0.45
             local INPUT_BLOCKED = false
             local BLOCKED_KEYS = {Enum.KeyCode.F, Enum.KeyCode.G}
 
@@ -26396,7 +26396,7 @@ Options.ParryAbilities.Value["Snarvindur"] then
                                 local soundInfo = AUTO_PARRY_SOUNDS[sound.Name]
                                 local hasSnarvindur = FindFirstChild(character, "Snarvindur")
 
-                                if hasSnarvindur and distance <= 19 then
+                                if hasSnarvindur and distance <= 20 then
                                     local ignoreVisibility = shared and Toggles.ParryIgnoreVisibility and Toggles.ParryIgnoreVisibility.Value
                                     local should_parry = ignoreVisibility or not soundInfo.requiresVisibility or is_visible(characterHRP)
                                     if should_parry then
@@ -26491,22 +26491,22 @@ Options.ParryAbilities.Value["Snarvindur"] then
                 if not (Toggles and Toggles.AutoPerfectBlock and Toggles.AutoPerfectBlock.Value and Options.ParryAbilities.Value["Viribus"]) then return end
                 if not model:IsA("Model") then return end
 
-                local viribuscrater = WaitForChild(model, "viribuscrater", 1)
-                if not viribuscrater then return end
+                local crater = WaitForChild(model, "Crater", 1)
+                if not crater then return end
 
-                if viribuscrater:IsA("Model") then
-                    viribuscrater = viribuscrater.PrimaryPart or FindFirstChildWhichIsA(viribuscrater, "BasePart")
-                    if not viribuscrater then return end
+                if crater:IsA("Model") then
+                    crater = crater.PrimaryPart or FindFirstChildWhichIsA(crater, "BasePart")
+                    if not crater then return end
                 end
 
-                if not viribuscrater:IsA("BasePart") then return end
+                if not crater:IsA("BasePart") then return end
                 if not plr.Character or not FindFirstChild(plr.Character, "HumanoidRootPart") then return end
 
                 local playerHRP = plr.Character.HumanoidRootPart
                 if FindFirstChild(model, "EarthSpear" .. plr.Name) then return end
 
-                local distance = (viribuscrater.Position - playerHRP.Position).Magnitude
-                if distance > VIRIBUS_PILLAR_PARRY_DISTANCE then return end
+                local distance = (crater.Position - playerHRP.Position).Magnitude
+                if distance > EARTH_PILLAR_PARRY_DISTANCE then return end
 
                 local closestCaster, closestDistance = nil, math.huge
 
@@ -26514,9 +26514,9 @@ Options.ParryAbilities.Value["Snarvindur"] then
                     if player ~= plr and player.Character then
                         local casterHRP = FindFirstChild(player.Character, "HumanoidRootPart")
                         if casterHRP then
-                            local casterToViribusPillar = (casterHRP.Position - viribuscrater.Position).Magnitude
-                            if casterToViribusPillar < 50 and casterToViribusPillar < closestDistance then
-                                closestCaster, closestDistance = player.Character, casterToViribusPillar
+                            local casterToEarthPillar = (casterHRP.Position - crater.Position).Magnitude
+                            if casterToEarthPillar < 50 and casterToEarthPillar < closestDistance then
+                                closestCaster, closestDistance = player.Character, casterToEarthPillar
                             end
                         end
                     end
@@ -26534,11 +26534,11 @@ Options.ParryAbilities.Value["Snarvindur"] then
                     local casterHRP = FindFirstChild(closestCaster, "HumanoidRootPart")
                     if casterHRP and isInFov((casterHRP.Position - playerHRP.Position).Unit) then
                         local attackingPlayer = plrs:GetPlayerFromCharacter(closestCaster)
-                        performAutoParry(0, VIRIBUS_PILLAR_BLOCK_DURATION, false, attackingPlayer)
+                        performAutoParry(0, EARTH_PILLAR_BLOCK_DURATION, false, attackingPlayer)
                     end
                 else
-                    if isInFov((viribuscrater.Position - playerHRP.Position).Unit) then
-                        performAutoParry(0, VIRIBUS_PILLAR_BLOCK_DURATION, false, nil)
+                    if isInFov((crater.Position - playerHRP.Position).Unit) then
+                        performAutoParry(0, EARTH_PILLAR_BLOCK_DURATION, false, nil)
                     end
                 end
             end)
