@@ -26491,21 +26491,21 @@ Options.ParryAbilities.Value["Snarvindur"] then
                 if not (Toggles and Toggles.AutoPerfectBlock and Toggles.AutoPerfectBlock.Value and Options.ParryAbilities.Value["Viribus"]) then return end
                 if not model:IsA("Model") then return end
 
-                local crater = WaitForChild(model, "Crater", 1)
-                if not crater then return end
+                local ViribusCrater = WaitForChild(model, "Crater", 1)
+                if not ViribusCrater then return end
 
-                if crater:IsA("Model") then
-                    crater = crater.PrimaryPart or FindFirstChildWhichIsA(crater, "BasePart")
-                    if not crater then return end
+                if ViribusCrater:IsA("Model") then
+                    ViribusCrater = ViribusCrater.PrimaryPart or FindFirstChildWhichIsA(ViribusCrater, "BasePart")
+                    if not ViribusCrater then return end
                 end
 
-                if not crater:IsA("BasePart") then return end
+                if not ViribusCrater:IsA("BasePart") then return end
                 if not plr.Character or not FindFirstChild(plr.Character, "HumanoidRootPart") then return end
 
                 local playerHRP = plr.Character.HumanoidRootPart
                 if FindFirstChild(model, "EarthSpear" .. plr.Name) then return end
 
-                local distance = (crater.Position - playerHRP.Position).Magnitude
+                local distance = (ViribusCrater.Position - playerHRP.Position).Magnitude
                 if distance > EARTH_PILLAR_PARRY_DISTANCE then return end
 
                 local closestCaster, closestDistance = nil, math.huge
@@ -26514,7 +26514,7 @@ Options.ParryAbilities.Value["Snarvindur"] then
                     if player ~= plr and player.Character then
                         local casterHRP = FindFirstChild(player.Character, "HumanoidRootPart")
                         if casterHRP then
-                            local casterToEarthPillar = (casterHRP.Position - crater.Position).Magnitude
+                            local casterToEarthPillar = (casterHRP.Position - ViribusCrater.Position).Magnitude
                             if casterToEarthPillar < 50 and casterToEarthPillar < closestDistance then
                                 closestCaster, closestDistance = player.Character, casterToEarthPillar
                             end
@@ -26537,7 +26537,7 @@ Options.ParryAbilities.Value["Snarvindur"] then
                         performAutoParry(0, EARTH_PILLAR_BLOCK_DURATION, false, attackingPlayer)
                     end
                 else
-                    if isInFov((crater.Position - playerHRP.Position).Unit) then
+                    if isInFov((ViribusCrater.Position - playerHRP.Position).Unit) then
                         performAutoParry(0, EARTH_PILLAR_BLOCK_DURATION, false, nil)
                     end
                 end
