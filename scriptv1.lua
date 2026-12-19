@@ -7547,6 +7547,22 @@ if success then
                 Default = cheat_client.config.visible_check
             })
 
+            do
+                local group_combat_misc = Tabs.Combat:AddRightGroupbox("Misc")
+
+                group_combat_misc:AddToggle("SeerCheck", {
+                    Text = "Seer Check",
+                    Default = false,
+                    Tooltip = "Shows a Seer label on the leaderboard for gold-name players with Intent and Analysis"
+                })
+
+                Toggles.SeerCheck:OnChanged(function()
+                    if cheat_client.seer_refresh then
+                        cheat_client.seer_refresh()
+                    end
+                end)
+            end
+
             Toggles.NoStun:OnChanged(function()
                 local value = Toggles.NoStun.Value
                 cheat_client.config.no_stun = value
@@ -22824,6 +22840,159 @@ if success then
 
             utility:Connection(plrs.PlayerAdded, monitorPlayer)
             utility:Connection(plrs.PlayerRemoving, disconnectPlayerMonitor)
+
+            do
+                local SEER_TAG_NAME = "SeerTag"
+                local SEER_COLOR = Color3.fromRGB(255, 214, 81)
+                local seer_label_connections = {}
+                local seer_player_connections = {}
+                local seer_refresh_queued = false
+
+                local function seerEnabled()
+                    return Toggles and Toggles.SeerCheck and Toggles.SeerCheck.Value == true
+                end
+
+                local function isGoldColor(color)
+                    local h, s, v = color:ToHSV()
+                    return h >= 0.09 and h <= 0.17 and s >= 0.5 and v >= 0.45
+                end
+
+                local function hasSkill(player, skillName)
+                    local backpack = FindFirstChild(player, "Backpack")
+                    if backpack and FindFirstChild(backpack, skillName) then
+                        return true
+                    end
+                    local character = player.Character
+                    if character and FindFirstChild(character, skillName) then
+                        return true
+                    end
+                    return false
+                end
+
+                local function isSeer(player, label)
+                    return isGoldColor(label.TextColor3)
+                        and hasSkill(player, "Intent")
+                        and hasSkill(player, "Analysis")
+                end
+
+                local function removeSeerTag(label)
+                    local tag = FindFirstChild(label, SEER_TAG_NAME)
+                    if tag then
+                        tag:Destroy()
+                    end
+                end
+
+                local function addSeerTag(label)
+                    if FindFirstChild(label, SEER_TAG_NAME) then return end
+                    local tag = Instance.new("TextLabel")
+                    tag.Name = SEER_TAG_NAME
+                    tag.BackgroundTransparency = 1
+                    tag.AnchorPoint = Vector2.new(1, 0.5)
+                    tag.Position = UDim2.new(1, -4, 0.5, 0)
+                    tag.Size = UDim2.new(0, 40, 1, 0)
+                    tag.Font = label.Font
+                    tag.TextSize = label.TextSize
+                    tag.TextColor3 = SEER_COLOR
+                    tag.TextStrokeTransparency = label.TextStrokeTransparency
+                    tag.TextXAlignment = Enum.TextXAlignment.Right
+                    tag.Text = "Seer"
+                    tag.ZIndex = label.ZIndex + 1
+                    tag.Parent = label
+                end
+
+                local function seerRefresh()
+                    local enabled = seerEnabled()
+                    for label, player in pairs(playerLabels) do
+                        if label and label.Parent and label:IsA("TextLabel") then
+                            if enabled and player and player.Parent and isSeer(player, label) then
+                                addSeerTag(label)
+                            else
+                                removeSeerTag(label)
+                            end
+                        end
+                    end
+                end
+
+                local function queueSeerRefresh()
+                    if seer_refresh_queued then return end
+                    seer_refresh_queued = true
+                    task.delay(0.2, function()
+                        seer_refresh_queued = false
+                        if shared and not shared.is_unloading then
+                            pcall(seerRefresh)
+                        end
+                    end)
+                end
+
+                local function watchSeerPlayer(player)
+                    if seer_player_connections[player] then return end
+                    local conns = {}
+                    seer_player_connections[player] = conns
+
+                    local function watchContainer(container)
+                        if not container then return end
+                        conns[#conns + 1] = utility:Connection(container.ChildAdded, queueSeerRefresh)
+                        conns[#conns + 1] = utility:Connection(container.ChildRemoved, queueSeerRefresh)
+                    end
+
+                    watchContainer(FindFirstChild(player, "Backpack"))
+                    watchContainer(player.Character)
+
+                    conns[#conns + 1] = utility:Connection(player.ChildAdded, function(child)
+                        if child.Name == "Backpack" then
+                            watchContainer(child)
+                        end
+                        queueSeerRefresh()
+                    end)
+                    conns[#conns + 1] = utility:Connection(player.CharacterAdded, function(character)
+                        watchContainer(character)
+                        queueSeerRefresh()
+                    end)
+                    conns[#conns + 1] = utility:Connection(player:GetAttributeChangedSignal("MaxEdict"), queueSeerRefresh)
+                end
+
+                local function unwatchSeerPlayer(player)
+                    local conns = seer_player_connections[player]
+                    if conns then
+                        for _, conn in ipairs(conns) do
+                            pcall(function() conn:Disconnect() end)
+                        end
+                        seer_player_connections[player] = nil
+                    end
+                    queueSeerRefresh()
+                end
+
+                local function watchSeerLabel(label)
+                    if seer_label_connections[label] then return end
+                    seer_label_connections[label] = utility:Connection(label:GetPropertyChangedSignal("TextColor3"), queueSeerRefresh)
+                end
+
+                for _, player in ipairs(plrs:GetPlayers()) do
+                    watchSeerPlayer(player)
+                end
+                utility:Connection(plrs.PlayerAdded, watchSeerPlayer)
+                utility:Connection(plrs.PlayerRemoving, unwatchSeerPlayer)
+
+                cheat_client.seer_refresh = seerRefresh
+
+                -- Poll so new/removed leaderboard entries and color changes are picked up too
+                task.spawn(function()
+                    while shared and not shared.is_unloading do
+                        if seerEnabled() or next(seer_label_connections) ~= nil then
+                            for label in pairs(playerLabels) do
+                                if label and label.Parent and not seer_label_connections[label] then
+                                    watchSeerLabel(label)
+                                end
+                            end
+                        end
+                        pcall(seerRefresh)
+                        task.wait(1)
+                    end
+                    for label in pairs(playerLabels) do
+                        pcall(removeSeerTag, label)
+                    end
+                end)
+            end
 
             if not shared.labelsNeedingButtons then
                 shared.labelsNeedingButtons = {}
