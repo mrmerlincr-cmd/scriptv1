@@ -26656,19 +26656,61 @@ Options.ParryAbilities.Value["Snarvindur"] then
             end
 
 
+            local VIRIBUS_OBJECT_NAMES = {
+                ViribusCrater = true, EarthCrater = true,
+                ViribusPillar = true, EarthPillar = true,
+            }
+            local VIRIBUS_CRATER_NAMES = {"ViribusCrater", "EarthCrater", "ViribusPillar"}
+            local last_viribus_cast = {time = 0, position = nil}
+
+            local function viribus_to_part(inst)
+                if not inst then return nil end
+                if inst:IsA("BasePart") then return inst end
+                if inst:IsA("Model") then
+                    return inst.PrimaryPart or FindFirstChildWhichIsA(inst, "BasePart")
+                end
+                return FindFirstChildWhichIsA(inst, "BasePart", true)
+            end
+
             utility:Connection(workspace.Thrown.ChildAdded, function(model)
                 if not (Toggles and Toggles.AutoPerfectBlock and Toggles.AutoPerfectBlock.Value and Options.ParryAbilities.Value["Viribus"]) then return end
-                if not model:IsA("Model") then return end
 
-                local EarthCrater = WaitForChild(model, "EarthCrater", 1)
-                if not EarthCrater then return end
+                -- The added object can be the pillar model (crater inside it) or the crater/pillar itself
+                local EarthCrater
+                if model:IsA("BasePart") and VIRIBUS_OBJECT_NAMES[model.Name] then
+                    EarthCrater = model
+                    model = model.Parent
+                elseif model:IsA("Model") or model:IsA("Folder") then
+                    local deadline = os.clock() + 1
+                    repeat
+                        for _, name in ipairs(VIRIBUS_CRATER_NAMES) do
+                            local found = FindFirstChild(model, name)
+                            if found then
+                                EarthCrater = viribus_to_part(found)
+                                if EarthCrater then break end
+                            end
+                        end
+                        if EarthCrater then break end
+                        task.wait(0.05)
+                    until os.clock() >= deadline or not model.Parent
 
-                if EarthCrater:IsA("Model") then
-                    EarthCrater = EarthCrater.PrimaryPart or FindFirstChildWhichIsA(EarthCrater, "BasePart")
-                    if not EarthCrater then return end
+                    if not EarthCrater and VIRIBUS_OBJECT_NAMES[model.Name] then
+                        EarthCrater = viribus_to_part(model)
+                    end
                 end
 
-                if not EarthCrater:IsA("BasePart") then return end
+                if not EarthCrater or not EarthCrater:IsA("BasePart") then return end
+                if not model then return end
+
+                -- Several objects spawn per cast; only react once per cast
+                local now = os.clock()
+                if last_viribus_cast.position
+                    and now - last_viribus_cast.time < 0.5
+                    and (last_viribus_cast.position - EarthCrater.Position).Magnitude < 15 then
+                    return
+                end
+                last_viribus_cast.time = now
+                last_viribus_cast.position = EarthCrater.Position
                 if not plr.Character or not FindFirstChild(plr.Character, "HumanoidRootPart") then return end
 
                 local playerHRP = plr.Character.HumanoidRootPart
