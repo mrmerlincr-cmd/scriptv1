@@ -23153,16 +23153,13 @@ if success then
                 -- so normal spell casts never trigger an overlay. Add more skill tags here if needed.
                 local COOLDOWN_TAGS = {
                     SnapCool    = {kind = "spell", duration = 5, shared = true}, -- shared snap lock
-                    VertoCD     = {kind = "skill", duration = 20},
-                    LannCool    = {kind = "skill", duration = 20},
-                    RecentFlock = {kind = "skill", duration = 25},
                 }
 
                 -- Snap spells also add their own tag (e.g. NoSnapSnarv, 8s). Any "NoSnap*" tag is treated
                 -- as that spell's own cooldown and is picked up automatically.
                 local SNAP_TAG_PREFIX = "NoSnap"
                 local SNAP_TAG_DEFAULT = 8
-                local TOOL_DURATIONS = {Snarvindur = 8, Ignis = 10}
+                local TOOL_DURATIONS = {Snarvindur = 8, Ignis = 10, Gelidus = 3, Gate = 6.5}
 
                 local last_used = {}   -- kind -> tool name used last
                 local learned = {}     -- "tool:tag" / tag -> real duration measured from the tag
@@ -23198,44 +23195,145 @@ if success then
                 local function addSkill(name, def)
                     SKILLS[norm(name)] = def
                 end
-                addSkill("Monastic Stance", {cooldown = 42, delayed = true})
+                -- Regular skills: {name, cooldown}
+                local REGULAR_SKILLS = {
+                    {"Abyssal Scream", 15.5},
+                    {"Action Surge", 20},
+                    {"Angel Ray", 20.6},
+                    {"Axe Kick", 9},
+                    {"Azure Ignition", 0.5},
+                    {"Blade Crash", 20},
+                    {"Blade Flash", 10},
+                    {"Bloodletter", 15},
+                    {"Brandish", 11},
+                    {"Calm Mind", 45},
+                    {"Chain Pull", 15.6},
+                    {"Counterthrow", 18.5},
+                    {"Darkflame Burst", 5},
+                    {"Deep Sacrifice", 15.5},
+                    {"Demon Flip", 8},
+                    {"Demon Step", 0.5},
+                    {"Dragon Roar", 15},
+                    {"Elegant Slash", 10.5},
+                    {"Ethereal Strike", 15.5},
+                    {"Fallen Lightning", 5},
+                    {"Flame Charge", 5},
+                    {"Flowing Counter", 10},
+                    {"Grapple", 7.5},
+                    {"Grudge", 16},
+                    {"Harpoon", 10},
+                    {"Hunter's Focus", 30},
+                    {"Ice Charge", 5},
+                    {"Impale", 15.5},
+                    {"Impure Crystals", 5},
+                    {"Interrogation", 25.5},
+                    {"Joyous Dance", 10},
+                    {"Leg Breaker", 11},
+                    {"Lethality", 30.5},
+                    {"Light Piercer", 9},
+                    {"Lightning Drop", 12},
+                    {"Lightning Elbow", 10.5},
+                    {"Monastic Stance", 42},
+                    {"Needle's Eye", 10.5},
+                    {"Ocean's Protection", 60},
+                    {"Owl Slash", 10.8},
+                    {"Pavise", 60},
+                    {"Pommel Strike", 15.5},
+                    {"Puncture", 19},
+                    {"Rift Dive", 26},
+                    {"Rising Dragon", 11.5},
+                    {"Sanguinity", 18.5},
+                    {"Scathing Strike", 12.5},
+                    {"Serpent Strike", 15.5},
+                    {"Shadow Fan", 10.5},
+                    {"Shadowrush", 8.7},
+                    {"Shoulder Bash", 16},
+                    {"Skewer", 12},
+                    {"Smite", 15.5},
+                    {"Song of Lethargy", 10},
+                    {"Spear Crusher", 8.5},
+                    {"Spin Kick", 10.5},
+                    {"Subzero Strike", 15.5},
+                    {"Swallow Reversal", 15},
+                    {"Sweet Soothing", 10},
+                    {"Symphony of Horses", 10},
+                    {"Telekinetic Weapon", 10.5},
+                    {"The Waaith", 1},
+                    {"Thunder Charge", 5},
+                    {"Thunder Spear Crash", 15},
+                    {"Tidal Trident", 14},
+                    {"Triple Dagger Throw", 10.5},
+                    {"Triple Slash", 10},
+                    {"Triple Strike", 16},
+                    {"Vinifera's Song", 10},
+                    {"White Fire Charge", 5},
+                    {"Wing Soar", 17},
+                    {"Withstand", 6},
+                    {"Wrathful Leap", 11.6},
+                    {"Zealous Lunge", 15.5},
+                    {"Ink Blot", 12},
+                    {"The Soul", 30},
+                    {"Violent Slash", 10.5}
+                }
+                for _, e in ipairs(REGULAR_SKILLS) do
+                    addSkill(e[1], {cooldown = e[2]})
+                end
+
+                -- Skills that unequip themselves: the cooldown starts when they unequip after use
+                for _, e in ipairs({
+                    {"Demon Flip", 8}, {"Spin Kick", 10.5}, {"Leg Breaker", 11}, {"Rising Dragon", 11.5},
+                    {"Lightning Elbow", 10.5}, {"Lightning Drop", 12}, {"Monastic Stance", 42},
+                }) do
+                    addSkill(e[1], {cooldown = e[2], delayed = true})
+                end
+
                 addSkill("Shadowrush", {cooldown = 8.7, skipAerial = true})
-                addSkill("Bane", {cooldown = 25, buff = 10})
-                addSkill("Agility", {cooldown = 30, buff = 10})
-                addSkill("Subzero Strike", {cooldown = 15.5})
-                addSkill("Serpent Strike", {cooldown = 15.5})
-                addSkill("Triple Strike", {cooldown = 16})
-                addSkill("Tripple Strike", {cooldown = 16})
-                addSkill("Axe Kick", {cooldown = 9})
-                addSkill("Leg Breaker", {cooldown = 11, delayed = true})
-                addSkill("Spin Kick", {cooldown = 10.5, delayed = true})
-                addSkill("Rising Dragon", {cooldown = 11.5, delayed = true})
-                addSkill("Grapple", {cooldown = 8})
-                addSkill("Lethality", {cooldown = 30})
-                addSkill("Lightning Drop", {cooldown = 10})
-                addSkill("Lighting Drop", {cooldown = 10})
-                addSkill("Lightning Elbow", {cooldown = 15})
-                addSkill("Lighting Elbow", {cooldown = 15})
-                addSkill("Thunder Spear Crash", {cooldown = 13})
-                addSkill("Spear Crusher", {cooldown = 9})
-                addSkill("Dragon Roar", {cooldown = 15})
+
+                -- Buff abilities: {name, buff duration, cooldown}. The cooldown starts after the buff ends.
+                local BUFF_SKILLS = {
+                    {"Agility", 10, 30},
+                    {"Bane", 10, 25},
+                    {"Soul Berserk", 25, 35},
+                    {"Awakened", 25.5, 60},
+                    {"Leviathan Plunge", 35, 40},
+                    {"Hyper Body", 90, 30},
+                    {"Tempest Soul", 5, 10},
+                    {"Flock", 2, 25},
+                    {"Power Surge", 2.5, 15},
+                    {"Bloodline", 30, 6000},
+                    {"Galvanize", 60, 6000},
+                    {"Flood", 30, 6000}
+                }
+                for _, e in ipairs(BUFF_SKILLS) do
+                    addSkill(e[1], {buff = e[2], cooldown = e[3]})
+                end
+                addSkill("Enshroud", {buff = 15, cooldown = 45, delayed = true})
+
+                -- The three shards share one cooldown, so all of their slots drain together
+                local SHARD_GROUP = {"Sapphire Shard", "Opal Shard", "Ruby Shard"}
+                for _, name in ipairs(SHARD_GROUP) do
+                    addSkill(name, {cooldown = 15, group = SHARD_GROUP})
+                end
 
                 local timed = {}     -- "skill:Name" -> {tool, start, duration}
                 local pending = setmetatable({}, {__mode = "k"}) -- delayed skills used, waiting to unequip
 
                 local function startTimed(tool, def)
-                    local key = "skill:" .. tool.Name
-                    if timed[key] then return end -- already cooling down, ignore repeat clicks
                     if def.skipAerial then
                         local humanoid = plr.Character and FindFirstChildOfClass(plr.Character, "Humanoid")
                         if humanoid and humanoid.FloorMaterial == Enum.Material.Air then return end
                     end
                     local now = os.clock()
-                    timed[key] = {
-                        tool = tool.Name,
-                        start = now + (def.buff or 0),
-                        duration = def.cooldown,
-                    }
+                    for _, name in ipairs(def.group or {tool.Name}) do
+                        local key = "skill:" .. name
+                        if not timed[key] then -- already cooling down: ignore repeat clicks
+                            timed[key] = {
+                                tool = name,
+                                start = now + (def.buff or 0),
+                                duration = def.cooldown,
+                            }
+                        end
+                    end
                 end
 
                 local function onSkillUsed(tool)
