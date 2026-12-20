@@ -7553,12 +7553,23 @@ if success then
                 group_combat_misc:AddToggle("SeerCheck", {
                     Text = "Seer Check",
                     Default = false,
-                    Tooltip = "Shows a Seer label on the leaderboard for gold-name players with Intent and Analysis"
+                    Tooltip = "Hover a leaderboard name to see a Seer label for gold-name players with Intent and Analysis"
+                })
+
+                group_combat_misc:AddToggle("FireProtectionTimer", {
+                    Text = "Fire Protection Timer",
+                    Default = false
                 })
 
                 Toggles.SeerCheck:OnChanged(function()
                     if cheat_client.seer_refresh then
                         cheat_client.seer_refresh()
+                    end
+                end)
+
+                Toggles.FireProtectionTimer:OnChanged(function()
+                    if cheat_client.fire_timer_refresh then
+                        cheat_client.fire_timer_refresh()
                     end
                 end)
             end
@@ -22844,9 +22855,9 @@ if success then
             do
                 local SEER_TAG_NAME = "SeerTag"
                 local SEER_COLOR = Color3.fromRGB(255, 214, 81)
-                local seer_label_connections = {}
-                local seer_player_connections = {}
-                local seer_refresh_queued = false
+                local seer_hovered = {}      -- label -> true while the mouse is over it
+                local seer_gold = {}         -- label -> last gold state seen while NOT hovered
+                local seer_hooked = {}       -- label -> connections
 
                 local function seerEnabled()
                     return Toggles and Toggles.SeerCheck and Toggles.SeerCheck.Value == true
@@ -22870,7 +22881,12 @@ if success then
                 end
 
                 local function isSeer(player, label)
-                    return isGoldColor(label.TextColor3)
+                    -- Hovering swaps the text to the Roblox username (and may recolor it),
+                    -- so the gold state is taken from the last non-hovered reading.
+                    if not seer_hovered[label] then
+                        seer_gold[label] = isGoldColor(label.TextColor3)
+                    end
+                    return seer_gold[label] == true
                         and hasSkill(player, "Intent")
                         and hasSkill(player, "Analysis")
                 end
@@ -22882,115 +22898,232 @@ if success then
                     end
                 end
 
-                local function addSeerTag(label)
-                    if FindFirstChild(label, SEER_TAG_NAME) then return end
-                    local tag = Instance.new("TextLabel")
-                    tag.Name = SEER_TAG_NAME
-                    tag.BackgroundTransparency = 1
-                    tag.AnchorPoint = Vector2.new(1, 0.5)
-                    tag.Position = UDim2.new(1, -4, 0.5, 0)
-                    tag.Size = UDim2.new(0, 40, 1, 0)
-                    tag.Font = label.Font
-                    tag.TextSize = label.TextSize
-                    tag.TextColor3 = SEER_COLOR
-                    tag.TextStrokeTransparency = label.TextStrokeTransparency
-                    tag.TextXAlignment = Enum.TextXAlignment.Right
-                    tag.Text = "Seer"
-                    tag.ZIndex = label.ZIndex + 1
-                    tag.Parent = label
+                local function positionSeerTag(label, tag)
+                    local textWidth = label.TextBounds.X
+                    local startX = 0
+                    if label.TextXAlignment == Enum.TextXAlignment.Center then
+                        startX = (label.AbsoluteSize.X - textWidth) / 2
+                    elseif label.TextXAlignment == Enum.TextXAlignment.Right then
+                        startX = label.AbsoluteSize.X - textWidth
+                    end
+                    tag.Position = UDim2.new(0, math.floor(startX + textWidth + 5), 0.5, 0)
+                end
+
+                local function showSeerTag(label)
+                    local tag = FindFirstChild(label, SEER_TAG_NAME)
+                    if not tag then
+                        tag = Instance.new("TextLabel")
+                        tag.Name = SEER_TAG_NAME
+                        tag.BackgroundTransparency = 1
+                        tag.AnchorPoint = Vector2.new(0, 0.5)
+                        tag.Size = UDim2.new(0, 40, 1, 0)
+                        tag.Font = label.Font
+                        tag.TextSize = label.TextSize
+                        tag.TextColor3 = SEER_COLOR
+                        tag.TextStrokeTransparency = label.TextStrokeTransparency
+                        tag.TextXAlignment = Enum.TextXAlignment.Left
+                        tag.Text = "Seer"
+                        tag.ZIndex = label.ZIndex + 1
+                        tag.Parent = label
+                    end
+                    positionSeerTag(label, tag)
+                end
+
+                local function updateSeerLabel(label)
+                    local player = playerLabels[label]
+                    if seerEnabled() and seer_hovered[label] and player and player.Parent and isSeer(player, label) then
+                        showSeerTag(label)
+                    else
+                        removeSeerTag(label)
+                    end
+                end
+
+                local function hookSeerLabel(label)
+                    if seer_hooked[label] then return end
+                    local conns = {}
+                    seer_hooked[label] = conns
+
+                    conns[#conns + 1] = utility:Connection(label.MouseEnter, function()
+                        seer_hovered[label] = true
+                        task.defer(updateSeerLabel, label)
+                    end)
+                    conns[#conns + 1] = utility:Connection(label.MouseLeave, function()
+                        seer_hovered[label] = nil
+                        removeSeerTag(label)
+                    end)
+                    -- Keep the tag attached to the end of the (username) text
+                    conns[#conns + 1] = utility:Connection(label:GetPropertyChangedSignal("TextBounds"), function()
+                        local tag = FindFirstChild(label, SEER_TAG_NAME)
+                        if tag then positionSeerTag(label, tag) end
+                    end)
                 end
 
                 local function seerRefresh()
-                    local enabled = seerEnabled()
-                    for label, player in pairs(playerLabels) do
+                    for label in pairs(playerLabels) do
                         if label and label.Parent and label:IsA("TextLabel") then
-                            if enabled and player and player.Parent and isSeer(player, label) then
-                                addSeerTag(label)
-                            else
-                                removeSeerTag(label)
-                            end
+                            hookSeerLabel(label)
+                            updateSeerLabel(label)
+                        else
+                            seer_hovered[label] = nil
+                            seer_gold[label] = nil
                         end
                     end
                 end
-
-                local function queueSeerRefresh()
-                    if seer_refresh_queued then return end
-                    seer_refresh_queued = true
-                    task.delay(0.2, function()
-                        seer_refresh_queued = false
-                        if shared and not shared.is_unloading then
-                            pcall(seerRefresh)
-                        end
-                    end)
-                end
-
-                local function watchSeerPlayer(player)
-                    if seer_player_connections[player] then return end
-                    local conns = {}
-                    seer_player_connections[player] = conns
-
-                    local function watchContainer(container)
-                        if not container then return end
-                        conns[#conns + 1] = utility:Connection(container.ChildAdded, queueSeerRefresh)
-                        conns[#conns + 1] = utility:Connection(container.ChildRemoved, queueSeerRefresh)
-                    end
-
-                    watchContainer(FindFirstChild(player, "Backpack"))
-                    watchContainer(player.Character)
-
-                    conns[#conns + 1] = utility:Connection(player.ChildAdded, function(child)
-                        if child.Name == "Backpack" then
-                            watchContainer(child)
-                        end
-                        queueSeerRefresh()
-                    end)
-                    conns[#conns + 1] = utility:Connection(player.CharacterAdded, function(character)
-                        watchContainer(character)
-                        queueSeerRefresh()
-                    end)
-                    conns[#conns + 1] = utility:Connection(player:GetAttributeChangedSignal("MaxEdict"), queueSeerRefresh)
-                end
-
-                local function unwatchSeerPlayer(player)
-                    local conns = seer_player_connections[player]
-                    if conns then
-                        for _, conn in ipairs(conns) do
-                            pcall(function() conn:Disconnect() end)
-                        end
-                        seer_player_connections[player] = nil
-                    end
-                    queueSeerRefresh()
-                end
-
-                local function watchSeerLabel(label)
-                    if seer_label_connections[label] then return end
-                    seer_label_connections[label] = utility:Connection(label:GetPropertyChangedSignal("TextColor3"), queueSeerRefresh)
-                end
-
-                for _, player in ipairs(plrs:GetPlayers()) do
-                    watchSeerPlayer(player)
-                end
-                utility:Connection(plrs.PlayerAdded, watchSeerPlayer)
-                utility:Connection(plrs.PlayerRemoving, unwatchSeerPlayer)
 
                 cheat_client.seer_refresh = seerRefresh
 
-                -- Poll so new/removed leaderboard entries and color changes are picked up too
+                -- Picks up new leaderboard entries and skill/color changes while hovering
                 task.spawn(function()
                     while shared and not shared.is_unloading do
-                        if seerEnabled() or next(seer_label_connections) ~= nil then
-                            for label in pairs(playerLabels) do
-                                if label and label.Parent and not seer_label_connections[label] then
-                                    watchSeerLabel(label)
-                                end
-                            end
-                        end
                         pcall(seerRefresh)
-                        task.wait(1)
+                        task.wait(0.5)
                     end
                     for label in pairs(playerLabels) do
                         pcall(removeSeerTag, label)
                     end
+                end)
+            end
+
+            -- Fire Protection countdown (under the mana bar, above the silver counter)
+            do
+                local FIRE_PROTECTION_DURATION = 300
+                local fire_end_time = nil
+                local fire_character = nil
+                local fire_instance = nil
+                local fire_gui, fire_label
+
+                local function timerEnabled()
+                    return Toggles and Toggles.FireProtectionTimer and Toggles.FireProtectionTimer.Value == true
+                end
+
+                local function ensureGui()
+                    if fire_gui and fire_gui.Parent then return end
+                    fire_gui = Instance.new("ScreenGui")
+                    fire_gui.Name = "FireProtectionTimer"
+                    fire_gui.ResetOnSpawn = false
+                    fire_gui.IgnoreGuiInset = true
+                    fire_gui.DisplayOrder = 10
+                    fire_gui.Parent = hidden_folder
+
+                    fire_label = Instance.new("TextLabel")
+                    fire_label.BackgroundTransparency = 1
+                    fire_label.BorderSizePixel = 0
+                    fire_label.AnchorPoint = Vector2.new(0.5, 0)
+                    fire_label.Size = UDim2.new(0, 60, 0, 14)
+                    fire_label.Font = Enum.Font.Gotham
+                    fire_label.TextSize = 12
+                    fire_label.TextColor3 = Color3.new(1, 1, 1)
+                    fire_label.TextStrokeColor3 = Color3.new(0, 0, 0)
+                    fire_label.TextStrokeTransparency = 0.6
+                    fire_label.Text = "00:00"
+                    fire_label.Visible = false
+                    fire_label.Parent = fire_gui
+                end
+
+                local function hideTimer()
+                    if fire_label then fire_label.Visible = false end
+                end
+
+                local function placeTimer()
+                    local stat_gui = FindFirstChild(plr.PlayerGui, "StatGui")
+                    local left = stat_gui and FindFirstChild(stat_gui, "LeftContainer")
+                    local mana = left and FindFirstChild(left, "Mana")
+                    if not mana then return false end
+
+                    local inset = Services.GuiService:GetGuiInset().Y
+                    local x = mana.AbsolutePosition.X + mana.AbsoluteSize.X / 2
+                    local y = mana.AbsolutePosition.Y + mana.AbsoluteSize.Y + inset + 3
+
+                    -- If the silver counter can be found, sit in the gap above it
+                    local silver = FindFirstChild(stat_gui, "Silver", true)
+                    if silver and silver:IsA("GuiObject") then
+                        local silverTop = silver.AbsolutePosition.Y + inset
+                        if silverTop - y < 14 then
+                            y = math.max(y - 2, silverTop - 14)
+                        end
+                    end
+
+                    fire_label.Position = UDim2.fromOffset(math.floor(x), math.floor(y))
+                    return true
+                end
+
+                local function startTimer()
+                    fire_end_time = os.clock() + FIRE_PROTECTION_DURATION
+                end
+
+                local function clearTimer()
+                    fire_end_time = nil
+                    fire_instance = nil
+                    hideTimer()
+                end
+
+                local function trackCharacter(character)
+                    fire_character = character
+                    clearTimer()
+                    if not character then return end
+
+                    local existing = FindFirstChild(character, "FireProtection")
+                    if existing then
+                        fire_instance = existing
+                        -- Already active when first seen: same assumption the status window makes
+                        if Services.CollectionService and Services.CollectionService:HasTag(character, "NoPotions") then
+                            startTimer()
+                        end
+                    end
+
+                    utility:Connection(character.ChildAdded, function(child)
+                        if child.Name == "FireProtection" then
+                            fire_instance = child
+                            startTimer() -- new activation or renewal restarts the countdown
+                        end
+                    end)
+                    utility:Connection(character.ChildRemoved, function(child)
+                        if child.Name == "FireProtection" and child == fire_instance then
+                            clearTimer()
+                        end
+                    end)
+                end
+
+                trackCharacter(plr.Character)
+                utility:Connection(plr.CharacterAdded, trackCharacter)
+
+                local function fireTimerRefresh()
+                    if not timerEnabled() or not fire_end_time then
+                        hideTimer()
+                        return
+                    end
+
+                    local character = fire_character
+                    if not character or not character.Parent or not FindFirstChild(character, "FireProtection") then
+                        clearTimer()
+                        return
+                    end
+
+                    local remaining = fire_end_time - os.clock()
+                    if remaining <= 0 then
+                        clearTimer()
+                        return
+                    end
+
+                    ensureGui()
+                    if not placeTimer() then
+                        hideTimer()
+                        return
+                    end
+
+                    local total = math.ceil(remaining)
+                    fire_label.Text = string.format("%02d:%02d", math.floor(total / 60), total % 60)
+                    fire_label.Visible = true
+                end
+
+                cheat_client.fire_timer_refresh = fireTimerRefresh
+
+                utility:Connection(rs.RenderStepped, function()
+                    if shared and shared.is_unloading then
+                        if fire_gui then fire_gui:Destroy() fire_gui = nil end
+                        return
+                    end
+                    pcall(fireTimerRefresh)
                 end)
             end
 
