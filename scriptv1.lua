@@ -23289,6 +23289,9 @@ if success then
 
                 addSkill("Shadowrush", {cooldown = 8.7, skipAerial = true})
 
+                -- Wing Soar: the cooldown only starts once you land again
+                addSkill("Wing Soar", {cooldown = 17, startOnLand = true})
+
                 -- Buff abilities: {name, buff duration, cooldown}. The cooldown starts after the buff ends.
                 local BUFF_SKILLS = {
                     {"Agility", 10, 30},
@@ -23317,6 +23320,7 @@ if success then
 
                 local timed = {}     -- "skill:Name" -> {tool, start, duration}
                 local pending = setmetatable({}, {__mode = "k"}) -- delayed skills used, waiting to unequip
+                local landing = {}   -- skills used in the air, waiting for you to land
 
                 local function startTimed(tool, def)
                     if def.skipAerial then
@@ -23339,7 +23343,12 @@ if success then
                 local function onSkillUsed(tool)
                     local def = SKILLS[norm(tool.Name)]
                     if not def then return end
-                    if def.delayed then
+                    if def.startOnLand then
+                        local key = "skill:" .. tool.Name
+                        if not timed[key] and not landing[key] then
+                            landing[key] = {tool = tool, def = def, usedAt = os.clock()}
+                        end
+                    elseif def.delayed then
                         pending[tool] = true
                     else
                         startTimed(tool, def)
@@ -23504,6 +23513,9 @@ if success then
                             destroyOverlay(key)
                             timed[key] = nil
                         end
+                        for key in pairs(landing) do
+                            landing[key] = nil
+                        end
                         if character then
                             hookContainer(character, true)
                             local backpack = FindFirstChild(plr, "Backpack")
@@ -23581,6 +23593,24 @@ if success then
                             end
                         else
                             destroyOverlay(tag)
+                        end
+                    end
+
+                    -- Start "land" cooldowns once you are back on the ground
+                    if next(landing) ~= nil then
+                        local humanoid = character and FindFirstChildOfClass(character, "Humanoid")
+                        local grounded = humanoid and humanoid.FloorMaterial ~= Enum.Material.Air
+                        local swimming = humanoid and humanoid:GetState() == Enum.HumanoidStateType.Swimming
+                        for key, entry in pairs(landing) do
+                            local waited = now - entry.usedAt
+                            if swimming and waited > 0.4 then
+                                landing[key] = nil -- landed in water: the cooldown resets, so no overlay
+                            elseif waited > 60 then
+                                landing[key] = nil -- never took off / never landed
+                            elseif grounded and waited > 0.4 then
+                                landing[key] = nil
+                                startTimed(entry.tool, entry.def)
+                            end
                         end
                     end
 
