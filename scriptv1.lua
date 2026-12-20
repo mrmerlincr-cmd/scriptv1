@@ -7561,6 +7561,12 @@ if success then
                     Default = false
                 })
 
+                group_combat_misc:AddToggle("CooldownOverlay", {
+                    Text = "Cooldown Overlay",
+                    Default = false,
+                    Tooltip = "Red drain overlay on your hotbar slots for skills and Snap spell cooldowns"
+                })
+
                 Toggles.SeerCheck:OnChanged(function()
                     if cheat_client.seer_refresh then
                         cheat_client.seer_refresh()
@@ -7570,6 +7576,12 @@ if success then
                 Toggles.FireProtectionTimer:OnChanged(function()
                     if cheat_client.fire_timer_refresh then
                         cheat_client.fire_timer_refresh()
+                    end
+                end)
+
+                Toggles.CooldownOverlay:OnChanged(function()
+                    if cheat_client.cooldown_overlay_refresh then
+                        cheat_client.cooldown_overlay_refresh()
                     end
                 end)
             end
@@ -22986,7 +22998,7 @@ if success then
 
             -- Fire Protection countdown (under the mana bar, above the silver counter)
             do
-                local FIRE_PROTECTION_DURATION = 300
+                local FIRE_PROTECTION_DURATION = 120
                 local fire_end_time = nil
                 local fire_character = nil
                 local fire_instance = nil
@@ -23127,6 +23139,388 @@ if success then
                         return
                     end
                     pcall(fireTimerRefresh)
+                end)
+            end
+
+            -- Hotbar cooldown overlay (your own cooldowns only)
+            do
+                local OVERLAY_NAME = "CooldownOverlay"
+                local OVERLAY_COLOR = Color3.fromRGB(255, 0, 0)
+                local OVERLAY_TRANSPARENCY = 0.55
+                local OVERLAY_INSET = 4
+
+                -- Tag on your character -> what it means. SnapCool is only ever added by Snap casts,
+                -- so normal spell casts never trigger an overlay. Add more skill tags here if needed.
+                local COOLDOWN_TAGS = {
+                    SnapCool    = {kind = "spell", duration = 5, shared = true}, -- shared snap lock
+                    VertoCD     = {kind = "skill", duration = 20},
+                    LannCool    = {kind = "skill", duration = 20},
+                    RecentFlock = {kind = "skill", duration = 25},
+                }
+
+                -- Snap spells also add their own tag (e.g. NoSnapSnarv, 8s). Any "NoSnap*" tag is treated
+                -- as that spell's own cooldown and is picked up automatically.
+                local SNAP_TAG_PREFIX = "NoSnap"
+                local SNAP_TAG_DEFAULT = 8
+                local TOOL_DURATIONS = {Snarvindur = 8, Ignis = 10}
+
+                local last_used = {}   -- kind -> tool name used last
+                local learned = {}     -- "tool:tag" / tag -> real duration measured from the tag
+                local active = {}      -- tag -> {tool, start, duration, observed}
+                local overlays = {}    -- tag -> {frame}
+                local hooked = setmetatable({}, {__mode = "k"})
+                local tracked_character = nil
+                local started_at = os.clock()
+
+                local function overlayEnabled()
+                    return Toggles and Toggles.CooldownOverlay and Toggles.CooldownOverlay.Value == true
+                end
+
+                local function markUsed(tool)
+                    if FindFirstChild(tool, "Spell") then
+                        last_used.spell = tool.Name
+                    end
+                    if FindFirstChild(tool, "Skill") or FindFirstChild(tool, "SkillSpell") then
+                        last_used.skill = tool.Name
+                    end
+                end
+
+                -- Skills with fixed cooldowns, driven by use (matched by tool name, ignoring spaces/case).
+                --   cooldown   = seconds the overlay drains over
+                --   buff       = seconds of active effect first; the cooldown starts after it ends
+                --   delayed    = skill unequips itself; the cooldown starts when it unequips after use
+                --   skipAerial = no cooldown when used in the air
+                local function norm(name)
+                    return (tostring(name):lower():gsub("[^%w]", ""))
+                end
+
+                local SKILLS = {}
+                local function addSkill(name, def)
+                    SKILLS[norm(name)] = def
+                end
+                addSkill("Monastic Stance", {cooldown = 42, delayed = true})
+                addSkill("Shadowrush", {cooldown = 8.7, skipAerial = true})
+                addSkill("Bane", {cooldown = 25, buff = 10})
+                addSkill("Agility", {cooldown = 30, buff = 10})
+                addSkill("Subzero Strike", {cooldown = 15.5})
+                addSkill("Serpent Strike", {cooldown = 15.5})
+                addSkill("Triple Strike", {cooldown = 16})
+                addSkill("Tripple Strike", {cooldown = 16})
+                addSkill("Axe Kick", {cooldown = 9})
+                addSkill("Leg Breaker", {cooldown = 11, delayed = true})
+                addSkill("Spin Kick", {cooldown = 10.5, delayed = true})
+                addSkill("Rising Dragon", {cooldown = 11.5, delayed = true})
+                addSkill("Grapple", {cooldown = 8})
+                addSkill("Lethality", {cooldown = 30})
+                addSkill("Lightning Drop", {cooldown = 10})
+                addSkill("Lighting Drop", {cooldown = 10})
+                addSkill("Lightning Elbow", {cooldown = 15})
+                addSkill("Lighting Elbow", {cooldown = 15})
+                addSkill("Thunder Spear Crash", {cooldown = 13})
+                addSkill("Spear Crusher", {cooldown = 9})
+                addSkill("Dragon Roar", {cooldown = 15})
+
+                local timed = {}     -- "skill:Name" -> {tool, start, duration}
+                local pending = setmetatable({}, {__mode = "k"}) -- delayed skills used, waiting to unequip
+
+                local function startTimed(tool, def)
+                    local key = "skill:" .. tool.Name
+                    if timed[key] then return end -- already cooling down, ignore repeat clicks
+                    if def.skipAerial then
+                        local humanoid = plr.Character and FindFirstChildOfClass(plr.Character, "Humanoid")
+                        if humanoid and humanoid.FloorMaterial == Enum.Material.Air then return end
+                    end
+                    local now = os.clock()
+                    timed[key] = {
+                        tool = tool.Name,
+                        start = now + (def.buff or 0),
+                        duration = def.cooldown,
+                    }
+                end
+
+                local function onSkillUsed(tool)
+                    local def = SKILLS[norm(tool.Name)]
+                    if not def then return end
+                    if def.delayed then
+                        pending[tool] = true
+                    else
+                        startTimed(tool, def)
+                    end
+                end
+
+                local function onSkillUnequipped(tool)
+                    if not pending[tool] then return end
+                    pending[tool] = nil
+                    local def = SKILLS[norm(tool.Name)]
+                    if def then startTimed(tool, def) end
+                end
+
+                local function hookTool(tool)
+                    if not tool:IsA("Tool") or hooked[tool] then return end
+                    hooked[tool] = true
+                    utility:Connection(tool.Equipped, function() markUsed(tool) end)
+                    utility:Connection(tool.Activated, function()
+                        markUsed(tool)
+                        onSkillUsed(tool)
+                    end)
+                    utility:Connection(tool.Unequipped, function() onSkillUnequipped(tool) end)
+                end
+
+                local function hookContainer(container, isCharacter)
+                    for _, child in ipairs(container:GetChildren()) do
+                        hookTool(child)
+                    end
+                    utility:Connection(container.ChildAdded, function(child)
+                        hookTool(child)
+                        if isCharacter and child:IsA("Tool") then
+                            markUsed(child)
+                        end
+                    end)
+                end
+
+                local function equippedName(kind)
+                    local character = plr.Character
+                    if not character then return nil end
+                    for _, child in ipairs(character:GetChildren()) do
+                        if child:IsA("Tool") then
+                            if kind == "spell" and FindFirstChild(child, "Spell") then
+                                return child.Name
+                            elseif kind == "skill" and (FindFirstChild(child, "Skill") or FindFirstChild(child, "SkillSpell")) then
+                                return child.Name
+                            end
+                        end
+                    end
+                    return nil
+                end
+
+                local function sameClassSiblings(node)
+                    local count = 0
+                    local parent = node.Parent
+                    if not parent then return 0 end
+                    for _, sibling in ipairs(parent:GetChildren()) do
+                        if sibling.ClassName == node.ClassName then
+                            count = count + 1
+                        end
+                    end
+                    return count
+                end
+
+                local function guiChildCount(node)
+                    local count = 0
+                    for _, child in ipairs(node:GetChildren()) do
+                        if child:IsA("GuiObject") then
+                            count = count + 1
+                        end
+                    end
+                    return count
+                end
+
+                -- Finds the hotbar slot showing this tool's name, and the ZIndex to use under its contents
+                local function findSlot(toolName)
+                    local gui = FindFirstChild(plr, "PlayerGui")
+                    if not gui then return nil end
+
+                    local nameLabel, lowestY
+                    for _, d in ipairs(gui:GetDescendants()) do
+                        if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible and d.Text == toolName
+                            and d.AbsoluteSize.X > 0 and not d:FindFirstAncestorWhichIsA("ScrollingFrame") then
+                            local y = d.AbsolutePosition.Y
+                            if not lowestY or y > lowestY then
+                                nameLabel, lowestY = d, y
+                            end
+                        end
+                    end
+                    if not nameLabel then return nil end
+
+                    local slot
+                    local node = nameLabel
+                    for _ = 1, 6 do
+                        if not node or not node:IsA("GuiObject") then break end
+                        if sameClassSiblings(node) >= 3 and guiChildCount(node) >= 2 then
+                            slot = node
+                            break
+                        end
+                        node = node.Parent
+                    end
+                    if not slot then
+                        slot = nameLabel.Parent
+                    end
+                    if not slot or not slot:IsA("GuiObject") then return nil end
+
+                    -- Sit just below the slot's top-level child that contains the name text
+                    local container = nameLabel
+                    while container.Parent and container.Parent ~= slot do
+                        container = container.Parent
+                    end
+                    local z = (container ~= slot and container:IsA("GuiObject")) and container.ZIndex - 1 or slot.ZIndex + 1
+                    return slot, z
+                end
+
+                local function destroyOverlay(tag)
+                    local ov = overlays[tag]
+                    if ov then
+                        if ov.frame then ov.frame:Destroy() end
+                        overlays[tag] = nil
+                    end
+                end
+
+                local function ensureOverlay(tag, entry)
+                    local ov = overlays[tag]
+                    local gui = FindFirstChild(plr, "PlayerGui")
+                    if ov and ov.frame.Parent and gui and ov.frame:IsDescendantOf(gui) then
+                        return ov.frame
+                    end
+                    destroyOverlay(tag)
+
+                    local now = os.clock()
+                    if entry.nextFind and now < entry.nextFind then return nil end
+                    entry.nextFind = now + 0.5
+
+                    local slot, z = findSlot(entry.tool)
+                    if not slot then return nil end
+
+                    local frame = Instance.new("Frame")
+                    frame.Name = OVERLAY_NAME
+                    frame.BackgroundColor3 = OVERLAY_COLOR
+                    frame.BackgroundTransparency = OVERLAY_TRANSPARENCY
+                    frame.BorderSizePixel = 0
+                    frame.Active = false
+                    frame.AnchorPoint = Vector2.new(0.5, 1)
+                    frame.Position = UDim2.new(0.5, 0, 1, -OVERLAY_INSET)
+                    frame.Size = UDim2.new(1, -2 * OVERLAY_INSET, 1, -2 * OVERLAY_INSET)
+                    frame.ZIndex = z
+                    frame.Parent = slot
+                    overlays[tag] = {frame = frame}
+                    return frame
+                end
+
+                local function step()
+                    local character = plr.Character
+                    if character ~= tracked_character then
+                        tracked_character = character
+                        for tag in pairs(active) do
+                            destroyOverlay(tag)
+                            active[tag] = nil
+                        end
+                        for key in pairs(timed) do
+                            destroyOverlay(key)
+                            timed[key] = nil
+                        end
+                        if character then
+                            hookContainer(character, true)
+                            local backpack = FindFirstChild(plr, "Backpack")
+                            if backpack then hookContainer(backpack, false) end
+                        end
+                    end
+
+                    local now = os.clock()
+
+                    local tag_infos = {}
+                    for tag, info in pairs(COOLDOWN_TAGS) do
+                        tag_infos[tag] = info
+                    end
+                    if character then
+                        for _, tag in ipairs(cs:GetTags(character)) do
+                            if not tag_infos[tag] and tag:sub(1, #SNAP_TAG_PREFIX) == SNAP_TAG_PREFIX then
+                                tag_infos[tag] = {kind = "spell", duration = SNAP_TAG_DEFAULT}
+                            end
+                        end
+                    end
+                    for tag, entry in pairs(active) do
+                        if not tag_infos[tag] then
+                            tag_infos[tag] = entry.info
+                        end
+                    end
+
+                    for tag, info in pairs(tag_infos) do
+                        local has = character and cs:HasTag(character, tag) or false
+                        local entry = active[tag]
+
+                        if has and not entry then
+                            local observed = (now - started_at) > 1
+                            local tool = observed and (equippedName(info.kind) or last_used[info.kind]) or nil
+                            active[tag] = {
+                                tool = tool,
+                                start = now,
+                                observed = observed,
+                                info = info,
+                                duration = (tool and learned[tool .. ":" .. tag])
+                                    or (tool and TOOL_DURATIONS[tool] and not info.shared and TOOL_DURATIONS[tool])
+                                    or learned[tag] or info.duration,
+                            }
+                        elseif not has and entry then
+                            if entry.observed and entry.tool then
+                                local elapsed = now - entry.start
+                                if elapsed > 0.5 then
+                                    learned[entry.tool .. ":" .. tag] = elapsed
+                                    learned[tag] = elapsed
+                                end
+                            end
+                            destroyOverlay(tag)
+                            active[tag] = nil
+                        end
+                    end
+
+                    local enabled = overlayEnabled()
+
+                    -- If the spell has its own tag active, the shared lock doesn't get a second overlay
+                    local spell_specific_active = false
+                    for tag, entry in pairs(active) do
+                        if not entry.info.shared and entry.info.kind == "spell" and entry.tool then
+                            spell_specific_active = true
+                            break
+                        end
+                    end
+
+                    for tag, entry in pairs(active) do
+                        if enabled and entry.tool and not (entry.info.shared and spell_specific_active) then
+                            local frame = ensureOverlay(tag, entry)
+                            if frame then
+                                -- Drains top to bottom: the bottom edge stays, the top edge moves down
+                                local fraction = 1 - (now - entry.start) / entry.duration
+                                fraction = math.clamp(fraction, 0.03, 1) -- tag still present = not finished yet
+                                frame.Size = UDim2.new(1, -2 * OVERLAY_INSET, fraction, -2 * OVERLAY_INSET * fraction)
+                            end
+                        else
+                            destroyOverlay(tag)
+                        end
+                    end
+
+                    for key, entry in pairs(timed) do
+                        local t = os.clock()
+                        if t >= entry.start + entry.duration then
+                            destroyOverlay(key)
+                            timed[key] = nil
+                        elseif enabled and t >= entry.start then
+                            local frame = ensureOverlay(key, entry)
+                            if frame then
+                                local fraction = math.clamp(1 - (t - entry.start) / entry.duration, 0, 1)
+                                frame.Size = UDim2.new(1, -2 * OVERLAY_INSET, fraction, -2 * OVERLAY_INSET * fraction)
+                            end
+                        else
+                            destroyOverlay(key)
+                        end
+                    end
+                end
+
+                utility:Connection(plr.ChildAdded, function(child)
+                    if child.Name == "Backpack" then
+                        hookContainer(child, false)
+                    end
+                end)
+
+                cheat_client.cooldown_overlay_refresh = function()
+                    if not overlayEnabled() then
+                        for tag in pairs(overlays) do destroyOverlay(tag) end
+                    end
+                end
+
+                utility:Connection(rs.RenderStepped, function()
+                    if shared and shared.is_unloading then
+                        for tag in pairs(overlays) do destroyOverlay(tag) end
+                        return
+                    end
+                    pcall(step)
                 end)
             end
 
