@@ -22998,7 +22998,7 @@ if success then
 
             -- Fire Protection countdown (under the mana bar, above the silver counter)
             do
-                local FIRE_PROTECTION_DURATION = 120
+                local FIRE_PROTECTION_DURATION = 300
                 local fire_end_time = nil
                 local fire_character = nil
                 local fire_instance = nil
