@@ -22944,6 +22944,9 @@ if success then
                     seer_hooked[label] = conns
 
                     conns[#conns + 1] = utility:Connection(label.MouseEnter, function()
+                        if seer_gold[label] == nil then
+                            seer_gold[label] = isGoldColor(label.TextColor3)
+                        end
                         seer_hovered[label] = true
                         task.defer(updateSeerLabel, label)
                     end)
@@ -22962,6 +22965,9 @@ if success then
                     for label in pairs(playerLabels) do
                         if label and label.Parent and label:IsA("TextLabel") then
                             hookSeerLabel(label)
+                            if not seer_hovered[label] then
+                                seer_gold[label] = isGoldColor(label.TextColor3)
+                            end
                             updateSeerLabel(label)
                         else
                             seer_hovered[label] = nil
@@ -23009,9 +23015,9 @@ if success then
                     fire_label.BackgroundTransparency = 1
                     fire_label.BorderSizePixel = 0
                     fire_label.AnchorPoint = Vector2.new(0.5, 0)
-                    fire_label.Size = UDim2.new(0, 60, 0, 14)
+                    fire_label.Size = UDim2.new(0, 70, 0, 32)
                     fire_label.Font = Enum.Font.Gotham
-                    fire_label.TextSize = 12
+                    fire_label.TextSize = 24
                     fire_label.TextColor3 = Color3.new(1, 1, 1)
                     fire_label.TextStrokeColor3 = Color3.new(0, 0, 0)
                     fire_label.TextStrokeTransparency = 0.6
@@ -23032,17 +23038,20 @@ if success then
 
                     local inset = Services.GuiService:GetGuiInset().Y
                     local x = mana.AbsolutePosition.X + mana.AbsoluteSize.X / 2
-                    local y = mana.AbsolutePosition.Y + mana.AbsoluteSize.Y + inset + 3
+                    local manaBottom = mana.AbsolutePosition.Y + mana.AbsoluteSize.Y + inset
+                    local camera = workspace.CurrentCamera
+                    local viewportY = camera and camera.ViewportSize.Y or 0
 
-                    -- If the silver counter can be found, sit in the gap above it
+                    -- Default: the gap just above the counters at the bottom left
+                    local y = viewportY - 95
+
+                    -- If the silver counter can be found, sit directly above it
                     local silver = FindFirstChild(stat_gui, "Silver", true)
                     if silver and silver:IsA("GuiObject") then
-                        local silverTop = silver.AbsolutePosition.Y + inset
-                        if silverTop - y < 14 then
-                            y = math.max(y - 2, silverTop - 14)
-                        end
+                        y = silver.AbsolutePosition.Y + inset - 32 - 6
                     end
 
+                    y = math.max(y, manaBottom + 4)
                     fire_label.Position = UDim2.fromOffset(math.floor(x), math.floor(y))
                     return true
                 end
