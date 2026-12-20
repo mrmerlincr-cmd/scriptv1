@@ -22899,14 +22899,9 @@ if success then
                 end
 
                 local function positionSeerTag(label, tag)
-                    local textWidth = label.TextBounds.X
-                    local startX = 0
-                    if label.TextXAlignment == Enum.TextXAlignment.Center then
-                        startX = (label.AbsoluteSize.X - textWidth) / 2
-                    elseif label.TextXAlignment == Enum.TextXAlignment.Right then
-                        startX = label.AbsoluteSize.X - textWidth
-                    end
-                    tag.Position = UDim2.new(0, math.floor(startX + textWidth + 5), 0.5, 0)
+                    -- Pinned to the right edge of the leaderboard entry
+                    tag.AnchorPoint = Vector2.new(1, 0.5)
+                    tag.Position = UDim2.new(1, -6, 0.5, 0)
                 end
 
                 local function showSeerTag(label)
@@ -22915,13 +22910,12 @@ if success then
                         tag = Instance.new("TextLabel")
                         tag.Name = SEER_TAG_NAME
                         tag.BackgroundTransparency = 1
-                        tag.AnchorPoint = Vector2.new(0, 0.5)
                         tag.Size = UDim2.new(0, 40, 1, 0)
                         tag.Font = label.Font
                         tag.TextSize = label.TextSize
                         tag.TextColor3 = SEER_COLOR
                         tag.TextStrokeTransparency = label.TextStrokeTransparency
-                        tag.TextXAlignment = Enum.TextXAlignment.Left
+                        tag.TextXAlignment = Enum.TextXAlignment.Right
                         tag.Text = "Seer"
                         tag.ZIndex = label.ZIndex + 1
                         tag.Parent = label
