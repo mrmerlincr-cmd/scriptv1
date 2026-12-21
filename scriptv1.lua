@@ -7594,12 +7594,13 @@ if success then
             end
 
             -- Gate Macro tab: customizable keybinds that type a location into chat
+            -- Nothing is remembered between injects. Use "Save Set" to keep a group of slots under a name.
             do
                 local UIS = game:GetService("UserInputService")
                 local CAS = game:GetService("ContextActionService")
                 local HttpService = game:GetService("HttpService")
 
-                local GATE_FILE = "HYDROXIDE/gate_macros.json"
+                local SETS_FOLDER = "HYDROXIDE/gate_macro_sets"
                 local MAX_SLOTS = 20
                 local SEQUENCE_TIMEOUT = 1.0
 
@@ -7614,6 +7615,10 @@ if success then
                     [5208655184] = true,
                     [3541987450] = true,
                 }
+
+                local function trim(text)
+                    return (tostring(text or ""):match("^%s*(.-)%s*$"))
+                end
 
                 ------------------------------------------------------------------
                 -- Key parsing
@@ -7664,14 +7669,14 @@ if success then
 
                 -- "Z" = single key, "C+1" = hold C and press 1, "C 1" / "C1" = press C then 1
                 local function parseBind(text)
-                    local trimmed = (text or ""):match("^%s*(.-)%s*$")
+                    local trimmed = trim(text)
                     if trimmed == "" then return nil, "empty" end
 
                     local keys, kind = {}, nil
                     if trimmed:find("+", 1, true) and trimmed ~= "+" then
                         for part in trimmed:gmatch("[^+]+") do
-                            local keycode = resolveKey(part:match("^%s*(.-)%s*$"))
-                            if not keycode then return nil, part end
+                            local keycode = resolveKey(trim(part))
+                            if not keycode then return nil, trim(part) end
                             keys[#keys + 1] = keycode
                         end
                         kind = #keys == 1 and "single" or "chord"
@@ -7702,7 +7707,7 @@ if success then
                 end
 
                 ------------------------------------------------------------------
-                -- Slots + notifications
+                -- Notifications + conflict detection
                 ------------------------------------------------------------------
                 local slots = {}
 
@@ -7714,31 +7719,6 @@ if success then
                     end
                 end
 
-                local function saveSlots()
-                    if not writefile then return end
-                    local data = {}
-                    for i, slot in ipairs(slots) do
-                        data[i] = {bind = slot.bindText, out = slot.out}
-                    end
-                    pcall(function()
-                        if makefolder and isfolder and not isfolder("HYDROXIDE") then
-                            makefolder("HYDROXIDE")
-                        end
-                        writefile(GATE_FILE, HttpService:JSONEncode(data))
-                    end)
-                end
-
-                local function loadSlots()
-                    if not (isfile and readfile and isfile(GATE_FILE)) then return {} end
-                    local ok, data = pcall(function()
-                        return HttpService:JSONDecode(readfile(GATE_FILE))
-                    end)
-                    return (ok and type(data) == "table") and data or {}
-                end
-
-                ------------------------------------------------------------------
-                -- Conflict detection
-                ------------------------------------------------------------------
                 local function sameKeySet(a, b)
                     if #a.keys ~= #b.keys then return false end
                     if a.kind == "chord" then
@@ -7776,7 +7756,7 @@ if success then
                     Escape = "Roblox menu",
                 }
 
-                -- hard = identical to another Gate Macro slot (rejected); soft = overlaps something else (warning only)
+                -- hard = identical to another Gate Macro slot (only the first one works); soft = overlaps something else (warning only)
                 local function findConflicts(index, parsed)
                     local hard, soft = {}, {}
                     local seen = {}
@@ -7788,11 +7768,12 @@ if success then
                     end
 
                     for i, other in ipairs(slots) do
-                        if i ~= index and other.parsed then
-                            if parsed.kind == other.parsed.kind and sameKeySet(parsed, other.parsed) then
+                        local c = other.candidate
+                        if i ~= index and c then
+                            if parsed.kind == c.kind and sameKeySet(parsed, c) then
                                 add(hard, parsed.text, string.format("Gate Macro slot %d", i))
-                            elseif overlapOneWay(parsed, other.parsed) or overlapOneWay(other.parsed, parsed) then
-                                add(soft, parsed.text, string.format("Gate Macro slot %d (%s)", i, other.parsed.text))
+                            elseif overlapOneWay(parsed, c) or overlapOneWay(c, parsed) then
+                                add(soft, parsed.text, string.format("Gate Macro slot %d (%s)", i, c.text))
                             end
                         end
                     end
@@ -7845,31 +7826,143 @@ if success then
                     return string.format('Keybind "%s"\n%s', parsed.text, table.concat(lines, "\n"))
                 end
 
-                ------------------------------------------------------------------
-                -- Sending the chat text
-                ------------------------------------------------------------------
-                local function sendChat(text)
-                    if PSEUDO_CHATTED_PLACES[game.PlaceId] then
-                        local character = plr.Character
-                        local gateTool = (character and character:FindFirstChild("Gate"))
-                            or (plr.Backpack and plr.Backpack:FindFirstChild("Gate"))
-                        if gateTool then
-                            task.spawn(function()
-                                local remote = gateTool:WaitForChild("PsuedoChatted", 2)
-                                if remote then remote:FireServer(text) end
-                            end)
-                        else
-                            notify("Gate Macro", "Gate tool not found!", 3)
+                -- Re-reads every slot's typed keybind. The earlier slot wins if two are identical.
+                local function recomputeAll()
+                    for _, slot in ipairs(slots) do
+                        slot.candidate = slot.rawBind ~= "" and (parseBind(slot.rawBind)) or nil
+                        slot.parsed = nil
+                    end
+                    for i, slot in ipairs(slots) do
+                        if slot.candidate then
+                            local blocked = false
+                            for j = 1, i - 1 do
+                                local other = slots[j]
+                                if other.parsed and other.parsed.kind == slot.candidate.kind
+                                    and sameKeySet(other.parsed, slot.candidate) then
+                                    blocked = true
+                                    break
+                                end
+                            end
+                            if not blocked then
+                                slot.parsed = slot.candidate
+                            end
                         end
+                    end
+                end
+
+                local function reportBind(slot)
+                    local raw = slot.rawBind
+                    if raw == "" then return end
+
+                    local candidate, bad = parseBind(raw)
+                    if not candidate then
+                        notify("Invalid keybind", string.format('Could not read "%s". Try Z, C+1 or C 1. (Slot %d is off)', tostring(bad), slot.index), 5)
                         return
                     end
 
-                    local ok = pcall(function() plrs:Chat(text) end)
-                    if not ok then
+                    local hard, soft = findConflicts(slot.index, candidate)
+                    if #hard > 0 then
+                        notify("Conflicted keybind", conflictMessage(candidate, hard) .. "\nOnly the first slot using this keybind works.", 7)
+                    elseif #soft > 0 then
+                        notify("Conflicted keybind", conflictMessage(candidate, soft), 7)
+                    end
+                end
+
+                ------------------------------------------------------------------
+                -- Sending the chat text
+                ------------------------------------------------------------------
+                local function getGateTool()
+                    local character = plr.Character
+                    local backpack = plr:FindFirstChild("Backpack")
+                    return (character and character:FindFirstChild("Gate"))
+                        or (backpack and backpack:FindFirstChild("Gate"))
+                end
+
+                local function usesHotbarKey(parsed)
+                    for _, k in ipairs(parsed.keys) do
+                        if HOTBAR_KEYS[k.Name] then return true end
+                    end
+                    return false
+                end
+
+                local function sendGate(text, parsed)
+                    task.spawn(function()
+                        local character = plr.Character
+                        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+                        local gateTool = getGateTool()
+                        if not gateTool then
+                            notify("Gate Macro", "Gate tool not found!", 3)
+                            return
+                        end
+
+                        -- Hotbar number keys equip another tool; let that finish, then put Gate back in hand
+                        if usesHotbarKey(parsed) then
+                            task.wait(0.12)
+                            gateTool = getGateTool() or gateTool
+                        end
+                        if humanoid and character and gateTool.Parent ~= character then
+                            pcall(function() humanoid:EquipTool(gateTool) end)
+                            task.wait(0.12)
+                        end
+
+                        if PSEUDO_CHATTED_PLACES[game.PlaceId] then
+                            local remote = gateTool:WaitForChild("PsuedoChatted", 2)
+                            if remote then
+                                remote:FireServer(text)
+                            else
+                                notify("Gate Macro", "Gate tool not found!", 3)
+                            end
+                            return
+                        end
+
+                        local ok = pcall(function() plrs:Chat(text) end)
+                        if ok then return end
+
+                        local remote = gateTool:FindFirstChild("PsuedoChatted")
+                        if remote then
+                            remote:FireServer(text)
+                            return
+                        end
                         pcall(function()
                             local TextChatService = game:GetService("TextChatService")
                             local channel = TextChatService.TextChannels:FindFirstChild("RBXGeneral")
                             if channel then channel:SendAsync(text) end
+                        end)
+                    end)
+                end
+
+                ------------------------------------------------------------------
+                -- Saved sets (only saved when you press Save Set)
+                ------------------------------------------------------------------
+                local function ensureSetsFolder()
+                    if makefolder and isfolder then
+                        if not isfolder("HYDROXIDE") then pcall(makefolder, "HYDROXIDE") end
+                        if not isfolder(SETS_FOLDER) then pcall(makefolder, SETS_FOLDER) end
+                    end
+                end
+
+                local function listSets()
+                    local names = {}
+                    if listfiles and isfolder then
+                        ensureSetsFolder()
+                        local ok, files = pcall(listfiles, SETS_FOLDER)
+                        if ok and type(files) == "table" then
+                            for _, file in ipairs(files) do
+                                local name = file:match("([^/\\]+)%.json$")
+                                if name then names[#names + 1] = name end
+                            end
+                        end
+                    end
+                    table.sort(names)
+                    return names
+                end
+
+                local current_set_label
+
+                local function setCurrentSet(name)
+                    if current_set_label then
+                        pcall(function()
+                            current_set_label:SetText("Currently Editing: " .. ((name and name ~= "") and name or "None"))
                         end)
                     end
                 end
@@ -7879,80 +7972,61 @@ if success then
                 ------------------------------------------------------------------
                 local slots_group = Tabs.GateMacro:AddLeftGroupbox("Slots")
                 local controls_group = Tabs.GateMacro:AddRightGroupbox("Gate Macro")
+                local sets_group = Tabs.GateMacro:AddRightGroupbox("Saved Sets")
 
                 controls_group:AddLabel("Turn it on with the Gate Macro toggle in Combat > Misc.", true)
                 controls_group:AddDivider()
                 controls_group:AddLabel("Keybind formats:\nZ  =  one key\nC+1  =  hold C, press 1\nC 1 or C1  =  press C, then 1 (within 1 second)", true)
                 controls_group:AddDivider()
-                controls_group:AddLabel("Chat text is sent exactly as typed, e.g. Forest 3.", true)
+                controls_group:AddLabel("Chat text is sent exactly as typed, e.g. Forest 3. Gate is equipped for you automatically.", true)
                 controls_group:AddDivider()
 
-                local function addSlot(bindText, outText)
+                local function setSlot(slot, bindText, outText)
+                    slot.rawBind = trim(bindText)
+                    slot.out = trim(outText)
+                    slot.reverting = true
+                    pcall(function() Options["GateMacroBind" .. slot.index]:SetValue(slot.rawBind) end)
+                    pcall(function() Options["GateMacroOut" .. slot.index]:SetValue(slot.out) end)
+                    slot.reverting = false
+                end
+
+                local function addSlot()
                     local index = #slots + 1
-                    local slot = {bindText = bindText or "", out = outText or "", parsed = nil}
+                    local slot = {index = index, rawBind = "", out = "", candidate = nil, parsed = nil}
                     slots[index] = slot
-                    if slot.bindText ~= "" then
-                        slot.parsed = parseBind(slot.bindText)
-                        if not slot.parsed then slot.bindText = "" end
-                    end
 
                     slots_group:AddLabel("Slot " .. index)
 
                     slots_group:AddInput("GateMacroBind" .. index, {
-                        Default = slot.bindText,
+                        Default = "",
                         Text = "Keybind",
                         Placeholder = "Z, C+1 or C 1",
-                        Finished = true,
                         Callback = function(value)
                             if slot.reverting then return end
+                            slot.rawBind = trim(value)
+                            recomputeAll()
 
-                            local function revert()
-                                slot.reverting = true
-                                pcall(function() Options["GateMacroBind" .. index]:SetValue(slot.bindText) end)
-                                slot.reverting = false
-                            end
-
-                            local trimmed = (value or ""):match("^%s*(.-)%s*$")
-                            if trimmed == "" then
-                                slot.bindText, slot.parsed = "", nil
-                                saveSlots()
-                                return
-                            end
-
-                            local parsed, bad = parseBind(trimmed)
-                            if not parsed then
-                                notify("Invalid keybind", string.format('Could not read "%s". Try Z, C+1 or C 1.', tostring(bad)), 5)
-                                revert()
-                                return
-                            end
-
-                            local hard, soft = findConflicts(index, parsed)
-                            if #hard > 0 then
-                                notify("Conflicted keybind", conflictMessage(parsed, hard) .. "\n(not applied)", 6)
-                                revert()
-                                return
-                            end
-
-                            slot.bindText, slot.parsed = trimmed, parsed
-                            saveSlots()
-                            if #soft > 0 then
-                                notify("Conflicted keybind", conflictMessage(parsed, soft), 7)
-                            end
+                            -- Warn once typing has stopped, so it doesn't pop up on every letter
+                            slot.token = (slot.token or 0) + 1
+                            local token = slot.token
+                            task.delay(0.9, function()
+                                if slot.token == token then reportBind(slot) end
+                            end)
                         end,
                     })
 
                     slots_group:AddInput("GateMacroOut" .. index, {
-                        Default = slot.out,
+                        Default = "",
                         Text = "Chat text",
                         Placeholder = "Forest 3",
-                        Finished = true,
                         Callback = function(value)
-                            slot.out = (value or ""):match("^%s*(.-)%s*$")
-                            saveSlots()
+                            if slot.reverting then return end
+                            slot.out = trim(value)
                         end,
                     })
 
                     slots_group:AddDivider()
+                    return slot
                 end
 
                 controls_group:AddButton("+ Add Slot", function()
@@ -7960,19 +8034,170 @@ if success then
                         notify("Gate Macro", "Maximum of " .. MAX_SLOTS .. " slots reached.", 3)
                         return
                     end
-                    addSlot("", "")
-                    saveSlots()
+                    addSlot()
                 end)
 
-                local saved = loadSlots()
-                for _, entry in ipairs(saved) do
-                    if #slots < MAX_SLOTS and type(entry) == "table" then
-                        addSlot(tostring(entry.bind or ""), tostring(entry.out or ""))
+                local function applySet(data)
+                    while #slots < #data and #slots < MAX_SLOTS do
+                        addSlot()
+                    end
+                    for i, slot in ipairs(slots) do
+                        local entry = data[i]
+                        if type(entry) == "table" then
+                            setSlot(slot, tostring(entry.bind or ""), tostring(entry.out or ""))
+                        else
+                            setSlot(slot, "", "")
+                        end
+                    end
+                    recomputeAll()
+                end
+
+                local function loadSetByName(name)
+                    if not name or name == "" then return end
+                    if not (isfile and readfile) then
+                        notify("Gate Macro", "readfile not supported!", 3)
+                        return
+                    end
+                    local file_path = SETS_FOLDER .. "/" .. name .. ".json"
+                    if not isfile(file_path) then
+                        notify("Gate Macro", string.format("Set '%s' not found!", name), 3)
+                        return
+                    end
+                    local ok, data = pcall(function()
+                        return HttpService:JSONDecode(readfile(file_path))
+                    end)
+                    if not ok or type(data) ~= "table" then
+                        notify("Gate Macro", string.format("Could not read set '%s'.", name), 3)
+                        return
+                    end
+                    applySet(data)
+                    setCurrentSet(name)
+                    notify("Gate Macro", string.format("Loaded set '%s'", name), 3)
+                end
+
+                local function refreshSets(selected)
+                    if Options.GateSavedSets then
+                        Options.GateSavedSets:SetValues(listSets())
+                        if selected then
+                            Options.GateSavedSets:SetValue(selected)
+                        end
                     end
                 end
-                if #slots == 0 then
-                    addSlot("", "")
-                end
+
+                current_set_label = sets_group:AddLabel("Currently Editing: None")
+                sets_group:AddDivider()
+
+                sets_group:AddInput("GateSetName", {
+                    Text = "Set Name",
+                    Default = "",
+                    Placeholder = "Enter set name to save...",
+                })
+
+                sets_group:AddButton({
+                    Text = "New Set",
+                    Func = function()
+                        for _, slot in ipairs(slots) do
+                            setSlot(slot, "", "")
+                        end
+                        recomputeAll()
+                        setCurrentSet(nil)
+                        if Options.GateSetName then Options.GateSetName:SetValue("") end
+                        if Options.GateSavedSets then Options.GateSavedSets:SetValue(nil) end
+                        notify("Gate Macro", "Started a new set - enter a name before saving", 3)
+                    end,
+                })
+
+                sets_group:AddDivider()
+
+                sets_group:AddDropdown("GateSavedSets", {
+                    Text = "Saved Sets",
+                    Values = listSets(),
+                    Multi = false,
+                    Callback = function(value)
+                        loadSetByName(value)
+                    end,
+                })
+
+                sets_group:AddButton({
+                    Text = "Refresh Sets",
+                    Func = function()
+                        refreshSets()
+                        notify("Gate Macro", string.format("Found %d saved sets", #listSets()), 3)
+                    end,
+                })
+
+                sets_group:AddButton({
+                    Text = "Save Set",
+                    Func = function()
+                        local name = trim(Options.GateSetName and Options.GateSetName.Value or "")
+                        name = name:gsub('[\\/:*?"<>|]', "")
+                        if name == "" then
+                            notify("Gate Macro", "Please enter a set name!", 3)
+                            return
+                        end
+                        if not writefile then
+                            notify("Gate Macro", "writefile not supported!", 3)
+                            return
+                        end
+
+                        local data = {}
+                        for _, slot in ipairs(slots) do
+                            if slot.rawBind ~= "" or slot.out ~= "" then
+                                data[#data + 1] = {bind = slot.rawBind, out = slot.out}
+                            end
+                        end
+                        if #data == 0 then
+                            notify("Gate Macro", "Nothing to save - fill in at least one slot!", 3)
+                            return
+                        end
+
+                        ensureSetsFolder()
+                        local file_path = SETS_FOLDER .. "/" .. name .. ".json"
+                        local overwrite = isfile and isfile(file_path)
+                        local ok, err = pcall(function()
+                            writefile(file_path, HttpService:JSONEncode(data))
+                        end)
+                        if ok then
+                            notify("Gate Macro", string.format("%s set '%s' (%d slots)", overwrite and "Overwritten" or "Saved", name, #data), 3)
+                            setCurrentSet(name)
+                            refreshSets(name)
+                        else
+                            notify("Gate Macro", "Failed to save set: " .. tostring(err), 4)
+                        end
+                    end,
+                })
+
+                sets_group:AddButton({
+                    Text = "Delete Set",
+                    Func = function()
+                        local name = Options.GateSavedSets and Options.GateSavedSets.Value or ""
+                        if name == nil or name == "" then
+                            notify("Gate Macro", "Please select a set to delete!", 3)
+                            return
+                        end
+                        if not (delfile and isfile) then
+                            notify("Gate Macro", "delfile/isfile not supported!", 3)
+                            return
+                        end
+                        local file_path = SETS_FOLDER .. "/" .. name .. ".json"
+                        if not isfile(file_path) then
+                            notify("Gate Macro", string.format("Set '%s' not found!", name), 3)
+                            return
+                        end
+                        local ok, err = pcall(delfile, file_path)
+                        if ok then
+                            notify("Gate Macro", string.format("Deleted set '%s'", name), 3)
+                            setCurrentSet(nil)
+                            refreshSets()
+                            if Options.GateSavedSets then Options.GateSavedSets:SetValue(nil) end
+                        else
+                            notify("Gate Macro", "Failed to delete set: " .. tostring(err), 4)
+                        end
+                    end,
+                })
+
+                -- Fresh start every inject: one empty slot
+                addSlot()
 
                 ------------------------------------------------------------------
                 -- Input handling
@@ -7981,9 +8206,19 @@ if success then
 
                 utility:Connection(UIS.InputBegan, function(input, processed)
                     if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-                    if processed or UIS:GetFocusedTextBox() then return end
                     if not (Toggles and Toggles.GateMacro and Toggles.GateMacro.Value) then return end
                     if BLOCKED_PLACES[game.PlaceId] or not plr.Character then return end
+
+                    -- Ignore keys typed into a text box (chat, the Gate prompt, this menu's inputs).
+                    -- gameProcessed is NOT used: the game marks hotbar keys (1-9, 0, -) as processed,
+                    -- which would break combos like C then 1.
+                    local focused = UIS:GetFocusedTextBox()
+                    if focused then
+                        local inMenu = ui and focused:IsDescendantOf(ui)
+                        local menuOpen = library and library.Toggled
+                        if menuOpen == nil then menuOpen = true end
+                        if not inMenu or menuOpen then return end
+                    end
 
                     local key = input.KeyCode
                     local now = os.clock()
@@ -8026,7 +8261,7 @@ if success then
                             if hit then
                                 slot.last = now
                                 if p.kind == "seq" then history = {} end
-                                sendChat(slot.out)
+                                sendGate(slot.out, p)
                             end
                         end
                     end
