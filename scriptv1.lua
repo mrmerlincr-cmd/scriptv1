@@ -7364,6 +7364,7 @@ if success then
 
         local Tabs = {
             Combat = window:AddTab("Combat", "sword"),
+            GateMacro = window:AddTab("Gate Macro", "keyboard"),
             Visuals = window:AddTab("Visuals", "eye"),
             World = window:AddTab("World", "globe"),
             Exploits = window:AddTab("Exploits", "zap"),
@@ -7567,6 +7568,12 @@ if success then
                     Tooltip = "Red drain overlay on your hotbar slots for skills and Snap spell cooldowns"
                 })
 
+                group_combat_misc:AddToggle("GateMacro", {
+                    Text = "Gate Macro",
+                    Default = false,
+                    Tooltip = "Enables the keybinds set up in the Gate Macro tab"
+                })
+
                 Toggles.SeerCheck:OnChanged(function()
                     if cheat_client.seer_refresh then
                         cheat_client.seer_refresh()
@@ -7582,6 +7589,446 @@ if success then
                 Toggles.CooldownOverlay:OnChanged(function()
                     if cheat_client.cooldown_overlay_refresh then
                         cheat_client.cooldown_overlay_refresh()
+                    end
+                end)
+            end
+
+            -- Gate Macro tab: customizable keybinds that type a location into chat
+            do
+                local UIS = game:GetService("UserInputService")
+                local CAS = game:GetService("ContextActionService")
+                local HttpService = game:GetService("HttpService")
+
+                local GATE_FILE = "HYDROXIDE/gate_macros.json"
+                local MAX_SLOTS = 20
+                local SEQUENCE_TIMEOUT = 1.0
+
+                local BLOCKED_PLACES = {
+                    [8668476218] = true,
+                    [6032399813] = true,
+                    [6473861193] = true,
+                    [5735553160] = true,
+                    [9598091549] = true,
+                }
+                local PSEUDO_CHATTED_PLACES = {
+                    [5208655184] = true,
+                    [3541987450] = true,
+                }
+
+                ------------------------------------------------------------------
+                -- Key parsing
+                ------------------------------------------------------------------
+                local key_lookup = {}
+                for _, item in ipairs(Enum.KeyCode:GetEnumItems()) do
+                    key_lookup[item.Name:lower()] = item
+                end
+
+                local KEY_ALIASES = {
+                    ["0"] = Enum.KeyCode.Zero, ["1"] = Enum.KeyCode.One, ["2"] = Enum.KeyCode.Two,
+                    ["3"] = Enum.KeyCode.Three, ["4"] = Enum.KeyCode.Four, ["5"] = Enum.KeyCode.Five,
+                    ["6"] = Enum.KeyCode.Six, ["7"] = Enum.KeyCode.Seven, ["8"] = Enum.KeyCode.Eight,
+                    ["9"] = Enum.KeyCode.Nine,
+                    ["-"] = Enum.KeyCode.Minus, ["="] = Enum.KeyCode.Equals, ["/"] = Enum.KeyCode.Slash,
+                    ["\\"] = Enum.KeyCode.BackSlash, ["`"] = Enum.KeyCode.Backquote,
+                    [","] = Enum.KeyCode.Comma, ["."] = Enum.KeyCode.Period,
+                    [";"] = Enum.KeyCode.Semicolon, ["'"] = Enum.KeyCode.Quote,
+                    ["["] = Enum.KeyCode.LeftBracket, ["]"] = Enum.KeyCode.RightBracket,
+                    shift = Enum.KeyCode.LeftShift, ctrl = Enum.KeyCode.LeftControl,
+                    control = Enum.KeyCode.LeftControl, alt = Enum.KeyCode.LeftAlt,
+                    esc = Enum.KeyCode.Escape, del = Enum.KeyCode.Delete, ins = Enum.KeyCode.Insert,
+                    pgup = Enum.KeyCode.PageUp, pgdn = Enum.KeyCode.PageDown, enter = Enum.KeyCode.Return,
+                }
+
+                local key_labels = {}
+                for text, keycode in pairs(KEY_ALIASES) do
+                    if #text == 1 then
+                        key_labels[keycode] = text:upper()
+                    end
+                end
+
+                local function keyLabel(keycode)
+                    return key_labels[keycode] or keycode.Name
+                end
+
+                local function resolveKey(token)
+                    local t = token:lower()
+                    return KEY_ALIASES[t] or key_lookup[t]
+                end
+
+                local function hasKey(parsed, keycode)
+                    for _, k in ipairs(parsed.keys) do
+                        if k == keycode then return true end
+                    end
+                    return false
+                end
+
+                -- "Z" = single key, "C+1" = hold C and press 1, "C 1" / "C1" = press C then 1
+                local function parseBind(text)
+                    local trimmed = (text or ""):match("^%s*(.-)%s*$")
+                    if trimmed == "" then return nil, "empty" end
+
+                    local keys, kind = {}, nil
+                    if trimmed:find("+", 1, true) and trimmed ~= "+" then
+                        for part in trimmed:gmatch("[^+]+") do
+                            local keycode = resolveKey(part:match("^%s*(.-)%s*$"))
+                            if not keycode then return nil, part end
+                            keys[#keys + 1] = keycode
+                        end
+                        kind = #keys == 1 and "single" or "chord"
+                    else
+                        for token in trimmed:gmatch("[^%s,]+") do
+                            local keycode = resolveKey(token)
+                            if keycode then
+                                keys[#keys + 1] = keycode
+                            elseif #token > 1 then
+                                for i = 1, #token do
+                                    local c = resolveKey(token:sub(i, i))
+                                    if not c then return nil, token end
+                                    keys[#keys + 1] = c
+                                end
+                            else
+                                return nil, token
+                            end
+                        end
+                        kind = #keys == 1 and "single" or "seq"
+                    end
+                    if #keys == 0 then return nil, trimmed end
+
+                    local names = {}
+                    for i, k in ipairs(keys) do names[i] = keyLabel(k) end
+                    local text_out = kind == "chord" and table.concat(names, "+")
+                        or table.concat(names, " then ")
+                    return {kind = kind, keys = keys, text = text_out}
+                end
+
+                ------------------------------------------------------------------
+                -- Slots + notifications
+                ------------------------------------------------------------------
+                local slots = {}
+
+                local function notify(title, description, duration)
+                    if library and library.Notify then
+                        pcall(function()
+                            library:Notify({Title = title, Description = description, Time = duration or 6})
+                        end)
+                    end
+                end
+
+                local function saveSlots()
+                    if not writefile then return end
+                    local data = {}
+                    for i, slot in ipairs(slots) do
+                        data[i] = {bind = slot.bindText, out = slot.out}
+                    end
+                    pcall(function()
+                        if makefolder and isfolder and not isfolder("HYDROXIDE") then
+                            makefolder("HYDROXIDE")
+                        end
+                        writefile(GATE_FILE, HttpService:JSONEncode(data))
+                    end)
+                end
+
+                local function loadSlots()
+                    if not (isfile and readfile and isfile(GATE_FILE)) then return {} end
+                    local ok, data = pcall(function()
+                        return HttpService:JSONDecode(readfile(GATE_FILE))
+                    end)
+                    return (ok and type(data) == "table") and data or {}
+                end
+
+                ------------------------------------------------------------------
+                -- Conflict detection
+                ------------------------------------------------------------------
+                local function sameKeySet(a, b)
+                    if #a.keys ~= #b.keys then return false end
+                    if a.kind == "chord" then
+                        for _, k in ipairs(a.keys) do
+                            if not hasKey(b, k) then return false end
+                        end
+                        return true
+                    end
+                    for i = 1, #a.keys do
+                        if a.keys[i] ~= b.keys[i] then return false end
+                    end
+                    return true
+                end
+
+                local function overlapOneWay(a, b)
+                    if a.kind == "single" then
+                        if b.kind == "seq" then return b.keys[1] == a.keys[1] end
+                        if b.kind == "chord" then return hasKey(b, a.keys[1]) end
+                    elseif a.kind == "seq" and b.kind == "seq" and #a.keys < #b.keys then
+                        for i = 1, #a.keys do
+                            if a.keys[i] ~= b.keys[i] then return false end
+                        end
+                        return true
+                    end
+                    return false
+                end
+
+                local HOTBAR_KEYS = {
+                    One = "1", Two = "2", Three = "3", Four = "4", Five = "5",
+                    Six = "6", Seven = "7", Eight = "8", Nine = "9", Zero = "0", Minus = "-",
+                }
+                local RESERVED_KEYS = {
+                    Slash = "Roblox chat (opens with /)",
+                    Tab = "Roblox player list",
+                    Escape = "Roblox menu",
+                }
+
+                -- hard = identical to another Gate Macro slot (rejected); soft = overlaps something else (warning only)
+                local function findConflicts(index, parsed)
+                    local hard, soft = {}, {}
+                    local seen = {}
+                    local function add(list, key, with)
+                        local id = key .. "|" .. with
+                        if seen[id] then return end
+                        seen[id] = true
+                        list[#list + 1] = {key = key, with = with}
+                    end
+
+                    for i, other in ipairs(slots) do
+                        if i ~= index and other.parsed then
+                            if parsed.kind == other.parsed.kind and sameKeySet(parsed, other.parsed) then
+                                add(hard, parsed.text, string.format("Gate Macro slot %d", i))
+                            elseif overlapOneWay(parsed, other.parsed) or overlapOneWay(other.parsed, parsed) then
+                                add(soft, parsed.text, string.format("Gate Macro slot %d (%s)", i, other.parsed.text))
+                            end
+                        end
+                    end
+
+                    -- Other keybinds in this script
+                    if Options then
+                        for idx, option in pairs(Options) do
+                            if type(option) == "table" and option.Type == "KeyPicker" and type(option.Value) == "string" then
+                                local keycode = key_lookup[option.Value:lower()]
+                                if keycode and hasKey(parsed, keycode) then
+                                    add(soft, keyLabel(keycode), string.format('script keybind "%s"', tostring(option.Text or idx)))
+                                end
+                            end
+                        end
+                    end
+
+                    -- Keys the game itself has bound
+                    local ok, bound = pcall(function() return CAS:GetAllBoundActionInfo() end)
+                    if ok and type(bound) == "table" then
+                        for actionName, info in pairs(bound) do
+                            for _, item in ipairs(info.inputTypes or {}) do
+                                if typeof(item) == "EnumItem" and item.EnumType == Enum.KeyCode and hasKey(parsed, item) then
+                                    add(soft, keyLabel(item), string.format('game action "%s"', tostring(actionName)))
+                                end
+                            end
+                        end
+                    end
+
+                    for _, k in ipairs(parsed.keys) do
+                        if HOTBAR_KEYS[k.Name] then
+                            add(soft, keyLabel(k), "hotbar slot " .. HOTBAR_KEYS[k.Name])
+                        end
+                        if RESERVED_KEYS[k.Name] then
+                            add(soft, keyLabel(k), RESERVED_KEYS[k.Name])
+                        end
+                    end
+
+                    return hard, soft
+                end
+
+                local function conflictMessage(parsed, list)
+                    local lines = {}
+                    for i, c in ipairs(list) do
+                        if i > 5 then
+                            lines[#lines + 1] = "..."
+                            break
+                        end
+                        lines[#lines + 1] = string.format("%s conflicts with %s", c.key, c.with)
+                    end
+                    return string.format('Keybind "%s"\n%s', parsed.text, table.concat(lines, "\n"))
+                end
+
+                ------------------------------------------------------------------
+                -- Sending the chat text
+                ------------------------------------------------------------------
+                local function sendChat(text)
+                    if PSEUDO_CHATTED_PLACES[game.PlaceId] then
+                        local character = plr.Character
+                        local gateTool = (character and character:FindFirstChild("Gate"))
+                            or (plr.Backpack and plr.Backpack:FindFirstChild("Gate"))
+                        if gateTool then
+                            task.spawn(function()
+                                local remote = gateTool:WaitForChild("PsuedoChatted", 2)
+                                if remote then remote:FireServer(text) end
+                            end)
+                        else
+                            notify("Gate Macro", "Gate tool not found!", 3)
+                        end
+                        return
+                    end
+
+                    local ok = pcall(function() plrs:Chat(text) end)
+                    if not ok then
+                        pcall(function()
+                            local TextChatService = game:GetService("TextChatService")
+                            local channel = TextChatService.TextChannels:FindFirstChild("RBXGeneral")
+                            if channel then channel:SendAsync(text) end
+                        end)
+                    end
+                end
+
+                ------------------------------------------------------------------
+                -- GUI
+                ------------------------------------------------------------------
+                local slots_group = Tabs.GateMacro:AddLeftGroupbox("Slots")
+                local controls_group = Tabs.GateMacro:AddRightGroupbox("Gate Macro")
+
+                controls_group:AddLabel("Turn it on with the Gate Macro toggle in Combat > Misc.", true)
+                controls_group:AddDivider()
+                controls_group:AddLabel("Keybind formats:\nZ  =  one key\nC+1  =  hold C, press 1\nC 1 or C1  =  press C, then 1 (within 1 second)", true)
+                controls_group:AddDivider()
+                controls_group:AddLabel("Chat text is sent exactly as typed, e.g. Forest 3.", true)
+                controls_group:AddDivider()
+
+                local function addSlot(bindText, outText)
+                    local index = #slots + 1
+                    local slot = {bindText = bindText or "", out = outText or "", parsed = nil}
+                    slots[index] = slot
+                    if slot.bindText ~= "" then
+                        slot.parsed = parseBind(slot.bindText)
+                        if not slot.parsed then slot.bindText = "" end
+                    end
+
+                    slots_group:AddLabel("Slot " .. index)
+
+                    slots_group:AddInput("GateMacroBind" .. index, {
+                        Default = slot.bindText,
+                        Text = "Keybind",
+                        Placeholder = "Z, C+1 or C 1",
+                        Finished = true,
+                        Callback = function(value)
+                            if slot.reverting then return end
+
+                            local function revert()
+                                slot.reverting = true
+                                pcall(function() Options["GateMacroBind" .. index]:SetValue(slot.bindText) end)
+                                slot.reverting = false
+                            end
+
+                            local trimmed = (value or ""):match("^%s*(.-)%s*$")
+                            if trimmed == "" then
+                                slot.bindText, slot.parsed = "", nil
+                                saveSlots()
+                                return
+                            end
+
+                            local parsed, bad = parseBind(trimmed)
+                            if not parsed then
+                                notify("Invalid keybind", string.format('Could not read "%s". Try Z, C+1 or C 1.', tostring(bad)), 5)
+                                revert()
+                                return
+                            end
+
+                            local hard, soft = findConflicts(index, parsed)
+                            if #hard > 0 then
+                                notify("Conflicted keybind", conflictMessage(parsed, hard) .. "\n(not applied)", 6)
+                                revert()
+                                return
+                            end
+
+                            slot.bindText, slot.parsed = trimmed, parsed
+                            saveSlots()
+                            if #soft > 0 then
+                                notify("Conflicted keybind", conflictMessage(parsed, soft), 7)
+                            end
+                        end,
+                    })
+
+                    slots_group:AddInput("GateMacroOut" .. index, {
+                        Default = slot.out,
+                        Text = "Chat text",
+                        Placeholder = "Forest 3",
+                        Finished = true,
+                        Callback = function(value)
+                            slot.out = (value or ""):match("^%s*(.-)%s*$")
+                            saveSlots()
+                        end,
+                    })
+
+                    slots_group:AddDivider()
+                end
+
+                controls_group:AddButton("+ Add Slot", function()
+                    if #slots >= MAX_SLOTS then
+                        notify("Gate Macro", "Maximum of " .. MAX_SLOTS .. " slots reached.", 3)
+                        return
+                    end
+                    addSlot("", "")
+                    saveSlots()
+                end)
+
+                local saved = loadSlots()
+                for _, entry in ipairs(saved) do
+                    if #slots < MAX_SLOTS and type(entry) == "table" then
+                        addSlot(tostring(entry.bind or ""), tostring(entry.out or ""))
+                    end
+                end
+                if #slots == 0 then
+                    addSlot("", "")
+                end
+
+                ------------------------------------------------------------------
+                -- Input handling
+                ------------------------------------------------------------------
+                local history = {}
+
+                utility:Connection(UIS.InputBegan, function(input, processed)
+                    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+                    if processed or UIS:GetFocusedTextBox() then return end
+                    if not (Toggles and Toggles.GateMacro and Toggles.GateMacro.Value) then return end
+                    if BLOCKED_PLACES[game.PlaceId] or not plr.Character then return end
+
+                    local key = input.KeyCode
+                    local now = os.clock()
+                    history[#history + 1] = {key = key, time = now}
+                    if #history > 8 then table.remove(history, 1) end
+
+                    for _, slot in ipairs(slots) do
+                        local p = slot.parsed
+                        if p and slot.out ~= "" and (now - (slot.last or 0)) > 0.25 then
+                            local hit = false
+
+                            if p.kind == "single" then
+                                hit = key == p.keys[1]
+                            elseif p.kind == "chord" then
+                                if hasKey(p, key) then
+                                    hit = true
+                                    for _, k in ipairs(p.keys) do
+                                        if k ~= key and not UIS:IsKeyDown(k) then
+                                            hit = false
+                                            break
+                                        end
+                                    end
+                                end
+                            else
+                                local n = #p.keys
+                                if key == p.keys[n] and #history >= n then
+                                    hit = true
+                                    for j = 1, n do
+                                        local entry = history[#history - n + j]
+                                        local previous = history[#history - n + j - 1]
+                                        if entry.key ~= p.keys[j]
+                                            or (j > 1 and entry.time - previous.time > SEQUENCE_TIMEOUT) then
+                                            hit = false
+                                            break
+                                        end
+                                    end
+                                end
+                            end
+
+                            if hit then
+                                slot.last = now
+                                if p.kind == "seq" then history = {} end
+                                sendChat(slot.out)
+                            end
+                        end
                     end
                 end)
             end
