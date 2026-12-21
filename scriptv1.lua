@@ -7995,7 +7995,7 @@ if success then
                     local slot = {index = index, rawBind = "", out = "", candidate = nil, parsed = nil}
                     slots[index] = slot
 
-                    slots_group:AddLabel("Slot " .. index)
+                    slot.label = slots_group:AddLabel("Slot " .. index)
 
                     slots_group:AddInput("GateMacroBind" .. index, {
                         Default = "",
@@ -8025,11 +8025,34 @@ if success then
                         end,
                     })
 
-                    slots_group:AddDivider()
                     return slot
                 end
 
+                -- Extra slots can't be deleted from the menu, so they are hidden and reused by "+ Add Slot"
+                local function showSlot(slot, visible)
+                    slot.hidden = not visible
+                    local elements = {slot.label, Options["GateMacroBind" .. slot.index], Options["GateMacroOut" .. slot.index]}
+                    for _, element in ipairs(elements) do
+                        pcall(function() element:SetVisible(visible) end)
+                    end
+                end
+
+                -- Back to a single empty slot
+                local function resetSlots()
+                    for i, slot in ipairs(slots) do
+                        setSlot(slot, "", "")
+                        showSlot(slot, i == 1)
+                    end
+                    recomputeAll()
+                end
+
                 controls_group:AddButton("+ Add Slot", function()
+                    for _, slot in ipairs(slots) do
+                        if slot.hidden then
+                            showSlot(slot, true)
+                            return
+                        end
+                    end
                     if #slots >= MAX_SLOTS then
                         notify("Gate Macro", "Maximum of " .. MAX_SLOTS .. " slots reached.", 3)
                         return
@@ -8038,7 +8061,8 @@ if success then
                 end)
 
                 local function applySet(data)
-                    while #slots < #data and #slots < MAX_SLOTS do
+                    local needed = math.max(#data, 1)
+                    while #slots < needed and #slots < MAX_SLOTS do
                         addSlot()
                     end
                     for i, slot in ipairs(slots) do
@@ -8048,6 +8072,7 @@ if success then
                         else
                             setSlot(slot, "", "")
                         end
+                        showSlot(slot, i <= needed)
                     end
                     recomputeAll()
                 end
@@ -8084,6 +8109,21 @@ if success then
                     end
                 end
 
+                -- Everything back to the inject defaults: macro off, one empty slot, no set selected
+                local function resetAll()
+                    if Toggles.GateMacro then
+                        pcall(function() Toggles.GateMacro:SetValue(false) end)
+                    end
+                    resetSlots()
+                    setCurrentSet(nil)
+                    pcall(function() if Options.GateSetName then Options.GateSetName:SetValue("") end end)
+                    pcall(function() if Options.GateSavedSets then Options.GateSavedSets:SetValue(nil) end end)
+                end
+
+                -- Loading a config resets the Gate Macro (see OnConfigLoaded)
+                cheat_client.config_hooks = cheat_client.config_hooks or {}
+                table.insert(cheat_client.config_hooks, resetAll)
+
                 current_set_label = sets_group:AddLabel("Currently Editing: None")
                 sets_group:AddDivider()
 
@@ -8096,10 +8136,7 @@ if success then
                 sets_group:AddButton({
                     Text = "New Set",
                     Func = function()
-                        for _, slot in ipairs(slots) do
-                            setSlot(slot, "", "")
-                        end
-                        recomputeAll()
+                        resetSlots()
                         setCurrentSet(nil)
                         if Options.GateSetName then Options.GateSetName:SetValue("") end
                         if Options.GateSavedSets then Options.GateSavedSets:SetValue(nil) end
@@ -21334,9 +21371,18 @@ if success then
                 shared.SaveManager:SetFolder(config_folder)
                 shared.ThemeManager:SetFolder("HYDROXIDE")
 
-                shared.SaveManager:SetIgnoreIndexes({ "SavedPaths" })
+                local ignored_indexes = { "SavedPaths", "GateMacro", "GateSetName", "GateSavedSets" }
+                for i = 1, 20 do
+                    ignored_indexes[#ignored_indexes + 1] = "GateMacroBind" .. i
+                    ignored_indexes[#ignored_indexes + 1] = "GateMacroOut" .. i
+                end
+                shared.SaveManager:SetIgnoreIndexes(ignored_indexes)
 
                 shared.SaveManager.OnConfigLoaded = function(configName)
+                    for _, hook in ipairs(cheat_client.config_hooks or {}) do
+                        pcall(hook, configName)
+                    end
+
                     if cheat_client.config.persistent_configs and mem and configName then
                         mem:SetItem("loaded_config", configName)
                     end
