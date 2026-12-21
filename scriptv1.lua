@@ -8120,9 +8120,69 @@ if success then
                     pcall(function() if Options.GateSavedSets then Options.GateSavedSets:SetValue(nil) end end)
                 end
 
-                -- Loading a config resets the Gate Macro (see OnConfigLoaded)
+                ------------------------------------------------------------------
+                -- Per-config storage: saving a config also saves the Gate Macro slots and toggle
+                -- for it; loading a config resets everything, then restores that config's macros.
+                ------------------------------------------------------------------
+                local CONFIG_FOLDER = "HYDROXIDE/gate_macro_configs"
+
+                local function configFile(name)
+                    local safe = tostring(name):gsub('[\\/:*?"<>|]', "")
+                    return CONFIG_FOLDER .. "/" .. safe .. ".json"
+                end
+
+                local function saveForConfig(name)
+                    if not (writefile and name and tostring(name) ~= "") then return end
+                    local data = {}
+                    for _, slot in ipairs(slots) do
+                        if slot.rawBind ~= "" or slot.out ~= "" then
+                            data[#data + 1] = {bind = slot.rawBind, out = slot.out}
+                        end
+                    end
+                    local enabled = (Toggles.GateMacro and Toggles.GateMacro.Value) and true or false
+                    pcall(function()
+                        if makefolder and isfolder then
+                            if not isfolder("HYDROXIDE") then makefolder("HYDROXIDE") end
+                            if not isfolder(CONFIG_FOLDER) then makefolder(CONFIG_FOLDER) end
+                        end
+                        writefile(configFile(name), HttpService:JSONEncode({enabled = enabled, slots = data}))
+                    end)
+                end
+
+                local function loadForConfig(name)
+                    if not (isfile and readfile and name and tostring(name) ~= "") then return end
+                    local file_path = configFile(name)
+                    if not isfile(file_path) then return end
+                    local ok, data = pcall(function()
+                        return HttpService:JSONDecode(readfile(file_path))
+                    end)
+                    if not ok or type(data) ~= "table" then return end
+
+                    applySet(type(data.slots) == "table" and data.slots or {})
+                    if data.enabled and Toggles.GateMacro then
+                        pcall(function() Toggles.GateMacro:SetValue(true) end)
+                    end
+                end
+
                 cheat_client.config_hooks = cheat_client.config_hooks or {}
-                table.insert(cheat_client.config_hooks, resetAll)
+                table.insert(cheat_client.config_hooks, function(configName)
+                    resetAll()
+                    loadForConfig(configName)
+                end)
+
+                -- Hook the config Save so the Gate Macro data is stored with it
+                local save_manager = shared.SaveManager
+                if save_manager and save_manager.Save and not save_manager.GateMacroWrapped then
+                    save_manager.GateMacroWrapped = true
+                    local original_save = save_manager.Save
+                    save_manager.Save = function(self, name, ...)
+                        local results = table.pack(original_save(self, name, ...))
+                        if results[1] ~= false then
+                            saveForConfig(name)
+                        end
+                        return table.unpack(results, 1, results.n)
+                    end
+                end
 
                 current_set_label = sets_group:AddLabel("Currently Editing: None")
                 sets_group:AddDivider()
