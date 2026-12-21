@@ -7958,8 +7958,11 @@ if success then
                 end
 
                 local current_set_label
+                local current_set_name = nil
+                local suppress_set_load = false
 
                 local function setCurrentSet(name)
+                    current_set_name = (name and name ~= "") and name or nil
                     if current_set_label then
                         pcall(function()
                             current_set_label:SetText("Currently Editing: " .. ((name and name ~= "") and name or "None"))
@@ -8140,13 +8143,22 @@ if success then
                         end
                     end
                     local enabled = (Toggles.GateMacro and Toggles.GateMacro.Value) and true or false
-                    pcall(function()
+                    local ok, err = pcall(function()
                         if makefolder and isfolder then
                             if not isfolder("HYDROXIDE") then makefolder("HYDROXIDE") end
                             if not isfolder(CONFIG_FOLDER) then makefolder(CONFIG_FOLDER) end
                         end
-                        writefile(configFile(name), HttpService:JSONEncode({enabled = enabled, slots = data}))
+                        writefile(configFile(name), HttpService:JSONEncode({
+                            enabled = enabled,
+                            slots = data,
+                            set = current_set_name,
+                        }))
                     end)
+                    if ok then
+                        notify("Gate Macros Saved", string.format('%d slot(s) stored with config "%s"', #data, tostring(name)), 4)
+                    else
+                        notify("Gate Macros", "Could not save with config: " .. tostring(err), 5)
+                    end
                 end
 
                 local function loadForConfig(name)
@@ -8158,10 +8170,27 @@ if success then
                     end)
                     if not ok or type(data) ~= "table" then return end
 
-                    applySet(type(data.slots) == "table" and data.slots or {})
+                    local saved_slots = type(data.slots) == "table" and data.slots or {}
+                    applySet(saved_slots)
+
+                    -- Show which set this was, without reloading it from its own file
+                    if type(data.set) == "string" and data.set ~= "" then
+                        suppress_set_load = true
+                        setCurrentSet(data.set)
+                        pcall(function()
+                            if Options.GateSavedSets then
+                                Options.GateSavedSets:SetValues(listSets())
+                                Options.GateSavedSets:SetValue(data.set)
+                            end
+                        end)
+                        suppress_set_load = false
+                    end
+
                     if data.enabled and Toggles.GateMacro then
                         pcall(function() Toggles.GateMacro:SetValue(true) end)
                     end
+
+                    notify("Gate Macros Loaded", string.format('%d slot(s) restored from config "%s"', #saved_slots, tostring(name)), 3)
                 end
 
                 cheat_client.config_hooks = cheat_client.config_hooks or {}
@@ -8211,6 +8240,7 @@ if success then
                     Values = listSets(),
                     Multi = false,
                     Callback = function(value)
+                        if suppress_set_load then return end
                         loadSetByName(value)
                     end,
                 })
@@ -8255,7 +8285,7 @@ if success then
                             writefile(file_path, HttpService:JSONEncode(data))
                         end)
                         if ok then
-                            notify("Gate Macro", string.format("%s set '%s' (%d slots)", overwrite and "Overwritten" or "Saved", name, #data), 3)
+                            notify("Gate Macros Saved", string.format("%s set '%s' (%d slots)", overwrite and "Overwrote" or "Saved", name, #data), 4)
                             setCurrentSet(name)
                             refreshSets(name)
                         else
